@@ -1,0 +1,250 @@
+/**
+ * Shared helpers for the 2GP release scripts. No npm dependencies: these run
+ * on a bare GitHub runner (Node 22) and locally (PowerShell, Node 18+).
+ *
+ * Every script runs from the repo root and keeps its working files in
+ * ci-tmp/ (gitignored). A plain folder on purpose: the Salesforce CLI writes
+ * nothing under dot-folders, so .ci/ would not work for retrieves.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+export const ROOT = process.cwd();
+export const TMP_REL = 'ci-tmp';
+export const TMP = path.join(ROOT, TMP_REL);
+export const tmp = (name) => path.join(TMP, name);
+export const RELEASES = path.join(ROOT, 'releases');
+
+/* ------------------------------------------------------------------ *
+ * Arguments, files
+ * ------------------------------------------------------------------ */
+
+/** `--name value` / `--name=value` / `--flag` into an object. */
+export function args(argv = process.argv.slice(2)) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const m = argv[i].match(/^--([A-Za-z][\w-]*)(?:=(.*))?$/);
+    if (!m) continue;
+    if (m[2] !== undefined) out[m[1]] = m[2];
+    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) out[m[1]] = argv[++i];
+    else out[m[1]] = 'true';
+  }
+  return out;
+}
+
+export const exists = (f) => fs.existsSync(f);
+export const readText = (f) => fs.readFileSync(f, 'utf8');
+export const readJson = (f) => JSON.parse(readText(f));
+
+export function writeText(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
+}
+export const writeJson = (file, obj) => writeText(file, `${JSON.stringify(obj, null, 2)}\n`);
+
+export function copyFile(from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+}
+
+export const bool = (v, dflt = false) => {
+  if (v === undefined || v === null || v === '') return dflt;
+  if (typeof v === 'boolean') return v;
+  return /^(true|1|yes|y|on)$/i.test(String(v).trim());
+};
+
+/* ------------------------------------------------------------------ *
+ * package.xml
+ * ------------------------------------------------------------------ */
+
+const decodeXml = (s) =>
+  String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const encodeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Metadata API container types: one file holding the real components
+ * (CustomLabels holds every CustomLabel ...). Not package components
+ * themselves, so the guards ignore them. Mirrors CONTAINER_TYPES in
+ * 2gpPackageMgr/server.js.
+ */
+export const CONTAINER_TYPES = new Set([
+  'CustomLabels', 'Workflow', 'SharingRules', 'AssignmentRules', 'AutoResponseRules', 'EscalationRules', 'MatchingRules',
+]);
+
+/** A CustomObject wildcard only covers custom objects. Mirrors server.js. */
+export const wildcardCovers = (type, member) => type !== 'CustomObject' || member.includes('__');
+
+/** package.xml text -> { version, types: Map<type, Set<member>> } */
+export function parsePackageXml(xml) {
+  const types = new Map();
+  for (const block of xml.matchAll(/<types>([\s\S]*?)<\/types>/g)) {
+    const name = (block[1].match(/<name>([\s\S]*?)<\/name>/) || [])[1];
+    if (!name) continue;
+    const type = decodeXml(name.trim());
+    const set = types.get(type) || new Set();
+    for (const m of block[1].matchAll(/<members>([\s\S]*?)<\/members>/g)) set.add(decodeXml(m[1].trim()));
+    types.set(type, set);
+  }
+  const version = (xml.match(/<version>([\s\S]*?)<\/version>/) || [])[1];
+  return { version: version ? version.trim() : null, types };
+}
+
+export const readManifest = (file) => parsePackageXml(readText(file));
+
+export function buildPackageXml({ version, types }) {
+  const lines = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<Package xmlns="http://soap.sforce.com/2006/04/metadata">'];
+  for (const [name, set] of [...types].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (!set.size) continue;
+    lines.push('    <types>');
+    const sorted = [...set].filter((m) => m !== '*').sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    for (const m of set.has('*') ? ['*', ...sorted] : sorted) lines.push(`        <members>${encodeXml(m)}</members>`);
+    lines.push(`        <name>${encodeXml(name)}</name>`, '    </types>');
+  }
+  if (version) lines.push(`    <version>${encodeXml(version)}</version>`);
+  lines.push('</Package>', '');
+  return lines.join('\n');
+}
+
+/** Whether a manifest's types include type/member (directly or by `*`). */
+export function covers(types, type, member) {
+  const set = types.get(type);
+  if (!set) return false;
+  return set.has(member) || (set.has('*') && wildcardCovers(type, member));
+}
+
+/** Every real component as "Type:member" (containers and `*` left out). */
+export function componentList(types) {
+  const out = [];
+  for (const [type, set] of types) {
+    if (CONTAINER_TYPES.has(type)) continue;
+    for (const m of set) out.push({ type, member: m });
+  }
+  return out.sort((a, b) => a.type.localeCompare(b.type) || a.member.localeCompare(b.member));
+}
+
+export const countComponents = (types) => componentList(types).filter((c) => c.member !== '*').length;
+
+/* ------------------------------------------------------------------ *
+ * Versions
+ * ------------------------------------------------------------------ */
+
+/** "1.3.0" / "1.3.0.2" / "1.3.0.NEXT" -> { major, minor, patch, build } */
+export function parseVersion(s) {
+  const m = String(s || '').trim().match(/^(\d+)\.(\d+)\.(\d+)(?:\.(\d+|NEXT|LATEST))?$/i);
+  if (!m) return null;
+  return { major: +m[1], minor: +m[2], patch: +m[3], build: m[4] && /^\d+$/.test(m[4]) ? +m[4] : null };
+}
+export const fmt3 = (v) => `${v.major}.${v.minor}.${v.patch}`;
+export const fmt4 = (v) => `${fmt3(v)}.${v.build ?? 0}`;
+export const cmpVersion = (a, b) =>
+  a.major - b.major || a.minor - b.minor || a.patch - b.patch || (a.build ?? 0) - (b.build ?? 0);
+export const sameXYZ = (a, b) => a.major === b.major && a.minor === b.minor && a.patch === b.patch;
+
+/* ------------------------------------------------------------------ *
+ * Project + release records
+ * ------------------------------------------------------------------ */
+
+export const projectFile = () => path.join(ROOT, 'sfdx-project.json');
+export const readProject = () => readJson(projectFile());
+
+/** The default package directory of sfdx-project.json. */
+export function packageDir(project) {
+  const dirs = project.packageDirectories || [];
+  const dir = dirs.find((d) => d.default) || dirs[0];
+  if (!dir) throw new Error('sfdx-project.json has no packageDirectories.');
+  return dir;
+}
+
+/** releases/<version>/release.json records, oldest first. */
+export function releaseRecords(dir = RELEASES) {
+  if (!exists(dir)) return [];
+  const out = [];
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name, 'release.json');
+    if (!exists(file)) continue;
+    try {
+      out.push({ ...readJson(file), folder: name });
+    } catch {
+      warn(`releases/${name}/release.json is not valid JSON; ignored.`);
+    }
+  }
+  return out.sort((a, b) => cmpVersion(parseVersion(a.version) || {}, parseVersion(b.version) || {}));
+}
+
+/* ------------------------------------------------------------------ *
+ * Salesforce CLI
+ * ------------------------------------------------------------------ */
+
+const quoteWin = (a) => (/[\s&|<>^"()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+
+/**
+ * Run `sf <args> --json`. Returns `result`, or with { raw: true } the whole
+ * JSON envelope (status, message, result) without throwing on failure.
+ */
+export function sf(cliArgs, { raw = false } = {}) {
+  const win = process.platform === 'win32';
+  const argv = [...cliArgs, '--json'];
+  const res = spawnSync(win ? ['sf', ...argv.map(quoteWin)].join(' ') : 'sf', win ? [] : argv, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: win, // Windows needs the shell to find sf.cmd
+    maxBuffer: 512 * 1024 * 1024,
+    env: { ...process.env, SF_JSON_TO_STDOUT: 'true', SF_DISABLE_AUTOUPDATE: 'true', FORCE_COLOR: '0' },
+  });
+  if (res.error) throw new Error(`Could not run the Salesforce CLI: ${res.error.message}`);
+  const out = res.stdout || '';
+  let json;
+  try {
+    json = JSON.parse(out.slice(out.indexOf('{')));
+  } catch {
+    throw new Error(`Unexpected output from "sf ${cliArgs.slice(0, 3).join(' ')}": ${(out || res.stderr || '(none)').slice(0, 800)}`);
+  }
+  if (raw) return json;
+  if (json.status !== 0) throw new Error(json.message || `sf ${cliArgs.slice(0, 3).join(' ')} failed`);
+  return json.result;
+}
+
+/* ------------------------------------------------------------------ *
+ * GitHub Actions plumbing (falls back to the console when run locally)
+ * ------------------------------------------------------------------ */
+
+export const inActions = () => !!process.env.GITHUB_ACTIONS;
+
+export function setOutput(name, value) {
+  const v = String(value ?? '');
+  const file = process.env.GITHUB_OUTPUT;
+  if (file) fs.appendFileSync(file, v.includes('\n') ? `${name}<<__CI_EOF__\n${v}\n__CI_EOF__\n` : `${name}=${v}\n`);
+  else console.log(`  output ${name} = ${v}`);
+}
+
+export function summary(markdown) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) fs.appendFileSync(file, `${markdown}\n`);
+  else console.log(markdown);
+}
+
+const annotate = (s) => s.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A');
+export function warn(msg) {
+  console.log(inActions() ? `::warning::${annotate(msg)}` : `WARNING: ${msg}`);
+}
+export function fail(msg) {
+  console.error(inActions() ? `::error::${annotate(msg)}` : `ERROR: ${msg}`);
+  process.exit(1);
+}
+
+/** Run a script body, turning any thrown error into a failed step. */
+export function main(fn) {
+  Promise.resolve()
+    .then(fn)
+    .catch((e) => fail(e && e.message ? e.message : String(e)));
+}
+
+/** A markdown list, capped so a big change doesn't flood the summary. */
+export function mdList(items, max = 200) {
+  if (!items.length) return '_none_';
+  const shown = items.slice(0, max).map((s) => `- ${s}`);
+  if (items.length > max) shown.push(`- … and ${items.length - max} more`);
+  return shown.join('\n');
+}

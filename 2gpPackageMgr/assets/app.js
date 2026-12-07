@@ -1382,13 +1382,15 @@
    * Views + wiring
    * ---------------------------------------------------------------- */
 
-  const VIEWS = ['package', 'add', 'xml'];
+  const VIEWS = ['package', 'add', 'xml', 'release'];
 
   function showView(name) {
     for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.view === name));
     if (window.location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
     if (name === 'xml') refreshXml();
+    // The Release tab lives in release.js and reads the repo each time it opens.
+    if (name === 'release' && window.PkgMgrRelease) window.PkgMgrRelease.show();
     // The Org tab defaults to All Types, so populate it the first time it opens.
     if (name === 'add') {
       if (!state.orgRows.length) loadOrgType(false);
@@ -1550,6 +1552,16 @@
       message('warn', `Could not read the org component listing: ${esc(e.message)}`);
     }
   }
+
+  // What the Release tab (release.js) needs from this file.
+  window.PkgMgr = {
+    api,
+    message,
+    esc,
+    /** Every org component with lastModifiedDate / By, or null until the crawl finishes. */
+    orgComponents: () => (state.allLoaded ? state.allComponents : null),
+    loadOrgComponents: () => fetchAllOrgComponents(false),
+  };
 
   (async function boot() {
     // A tab that didn't come straight from a login has no session: log in.

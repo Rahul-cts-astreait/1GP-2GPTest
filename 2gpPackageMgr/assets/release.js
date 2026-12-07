@@ -1,0 +1,403 @@
+/* 2GP Package Manager - Release tab.
+ *
+ * Writes the release request the GitHub "Package release" workflow acts on:
+ *   manifest/release.json  type (minor / major / patch), version, name, promote …
+ *   manifest/patch.xml     patch only: the components to refresh from the org
+ * and commits + pushes manifest/, force-app/ and sfdx-project.json to main.
+ *
+ * Released versions come from releases/<version>/release.json, which the
+ * workflow writes after each release. Uses window.PkgMgr from app.js (api,
+ * message, the org component listing).
+ */
+
+(function () {
+  'use strict';
+
+  /** Metadata API container types: not components themselves. Mirrors app.js. */
+  const CONTAINER_TYPES = new Set([
+    'CustomLabels', 'Workflow', 'SharingRules', 'AssignmentRules', 'AutoResponseRules', 'EscalationRules', 'MatchingRules',
+  ]);
+  const MAX_ROWS = 500;
+
+  const R = {
+    wired: false,
+    info: null,           // GET /api/release
+    base: null,           // version whose components are loaded for a patch
+    baseDate: null,
+    baseRows: [],         // { type, member, modified, modifiedBy, inOrg }
+    selection: new Set(), // "type|member"
+    git: null,            // GET /api/git/status
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const pm = () => window.PkgMgr;
+  const esc = (s) => pm().esc(s);
+  const key = (type, member) => `${type}|${member}`;
+  const relType = () => (document.querySelector('input[name="relType"]:checked') || {}).value || 'minor';
+  const fmtDate = (s) => {
+    if (!s) return '';
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleString();
+  };
+
+  /* ---------------------------------------------------------------- *
+   * Load + render
+   * ---------------------------------------------------------------- */
+
+  async function load() {
+    try {
+      R.info = await pm().api('/api/release');
+      renderInfo();
+    } catch (e) {
+      pm().message('error', `Could not read the release records: ${esc(e.message)}`);
+    }
+    loadGit();
+  }
+
+  /** The version CI will build for a request (its own number, or the next one). */
+  function expectedVersion(type, version, base) {
+    if (version) return version;
+    const next = (R.info && R.info.next) || {};
+    if (type === 'patch') {
+      const line = String(base || '').split('.').slice(0, 2).join('.');
+      return (next.patch || {})[line] || '';
+    }
+    return next[type] || '';
+  }
+
+  function renderInfo() {
+    const info = R.info;
+    $('relPackageName').textContent = info.package
+      ? `${info.package}${info.namespace ? ` (namespace ${info.namespace})` : ''}`
+      : 'sfdx-project.json has no "package" on its default package directory';
+
+    $('relVersionsBody').innerHTML = info.records.map((r) => `
+      <tr>
+        <td><b>${esc(r.version)}</b>${r.buildNumber ? ` <span class="muted">(${esc(r.buildNumber)})</span>` : ''}</td>
+        <td>${esc(r.versionName || '')}</td>
+        <td>${esc(r.type || '')}</td>
+        <td class="mono">${r.installUrl
+          ? `<a href="${esc(r.installUrl)}" target="_blank" rel="noopener" title="Install link">${esc(r.subscriberPackageVersionId || '')}</a>`
+          : esc(r.subscriberPackageVersionId || '')}</td>
+        <td>${r.promoted ? 'Yes' : '<span class="badge badge-new">Beta</span>'}</td>
+        <td>${esc(fmtDate(r.createdAt))}</td>
+      </tr>`).join('');
+    $('relVersionsEmpty').hidden = info.records.length > 0;
+    $('relCount').textContent = `[${info.records.length}]`;
+
+    const q = info.request;
+    if (!q) {
+      $('relCurrent').innerHTML = '<span class="muted">None saved yet.</span>';
+    } else if (q.invalid) {
+      $('relCurrent').innerHTML = `<span class="badge badge-orgonly">invalid</span> ${esc(q.invalid)}`;
+    } else {
+      const v = expectedVersion(q.type, q.version, q.baseVersion);
+      const done = info.requestStatus !== 'pending';
+      $('relCurrent').innerHTML =
+        `<b>${esc(q.type)}</b> ${esc(q.version || (v ? `(next: ${v})` : ''))}` +
+        `${q.baseVersion ? ` patching ${esc(q.baseVersion)}` : ''}` +
+        `${q.versionName ? ` &middot; ${esc(q.versionName)}` : ''}` +
+        ` &middot; promote: <b>${q.promote === false ? 'no (beta)' : 'yes'}</b>` +
+        ` &middot; saved ${esc(fmtDate(q.requestId))}${q.requestedBy ? ` by ${esc(q.requestedBy)}` : ''}` +
+        ` &middot; <span class="badge ${done ? 'badge-managed' : 'badge-new'}">${esc(info.requestStatus)}</span>`;
+    }
+
+    // Only released versions with a recorded component list can be patched.
+    const sel = $('relBase');
+    const prev = sel.value;
+    const bases = info.records.filter((r) => r.promoted && r.hasPackageXml);
+    sel.innerHTML = bases.length
+      ? bases.map((r) => `<option value="${esc(r.version)}">${esc(r.version)}${r.versionName ? ` (${esc(r.versionName)})` : ''}</option>`).join('')
+      : '<option value="">No released versions recorded</option>';
+    if (prev && bases.some((r) => r.version === prev)) sel.value = prev;
+    renderType();
+  }
+
+  function renderType() {
+    if (!R.info) return;
+    const type = relType();
+    const patch = type === 'patch';
+    $('relBaseRow').hidden = !patch;
+    $('relPatchBlock').hidden = !patch;
+    $('relAllowRemovalsLabel').hidden = patch;
+
+    const next = expectedVersion(type, '', $('relBase').value);
+    $('relNextHint').textContent = next ? `blank = ${next}` : '';
+    $('relVersion').placeholder = next || 'next';
+    $('relName').placeholder = next ? `ver ${next}` : '';
+
+    const removed = R.info.removedSinceLatest || [];
+    const box = $('relRemovals');
+    box.hidden = patch || !removed.length;
+    if (!box.hidden) {
+      box.innerHTML = `<span><b>${removed.length} component(s) of ${esc(R.info.latestVersion)} are no longer in package.xml</b> ` +
+        'and would be removed from the package. Add them back on the Package Components tab, or tick ' +
+        '<b>Allow removing components</b> if that is intended.<br>' +
+        removed.slice(0, 30).map((c) => esc(`${c.type}: ${c.member}`)).join('<br>') +
+        (removed.length > 30 ? `<br>… and ${removed.length - 30} more` : '') + '</span>';
+    }
+    if (patch) loadBase();
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Patch component picker
+   * ---------------------------------------------------------------- */
+
+  async function loadBase() {
+    const version = $('relBase').value;
+    if (!version) {
+      R.base = null;
+      R.baseRows = [];
+      renderPatch();
+      return;
+    }
+    if (R.base === version) { renderPatch(); return; }
+    R.base = version;
+    R.selection.clear();
+    $('relPatchBody').innerHTML = '';
+    $('relPatchEmpty').hidden = false;
+    $('relPatchEmpty').textContent = 'Loading the components of ' + version + '…';
+    try {
+      const data = await pm().api(`/api/release/components?version=${encodeURIComponent(version)}`);
+      if (R.base !== version) return; // another base was picked meanwhile
+      let org = pm().orgComponents();
+      if (!org) {
+        $('relPatchEmpty').textContent = 'Reading the org component listing (last modified dates)…';
+        try { await pm().loadOrgComponents(); org = pm().orgComponents(); } catch { org = null; }
+      }
+      const byKey = new Map((org || []).map((c) => [key(c.type, c.fullName), c]));
+      R.baseRows = [];
+      for (const t of data.types) {
+        if (CONTAINER_TYPES.has(t.name)) continue;
+        for (const m of t.members) {
+          if (m === '*') continue;
+          const c = byKey.get(key(t.name, m));
+          R.baseRows.push({ type: t.name, member: m, modified: c ? c.lastModifiedDate : null, modifiedBy: c ? c.lastModifiedByName : '', inOrg: !!c });
+        }
+      }
+      R.baseRows.sort((a, b) => a.type.localeCompare(b.type) || a.member.localeCompare(b.member));
+      R.baseDate = (R.info.records.find((r) => r.version === version) || {}).createdAt || null;
+      const types = [...new Set(R.baseRows.map((r) => r.type))];
+      $('relPatchType').innerHTML = '<option value="">-- All Types --</option>' +
+        types.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+      if (!org) pm().message('warn', 'The org listing could not be read, so "Last Modified In Org" is empty.', true);
+    } catch (e) {
+      R.baseRows = [];
+      pm().message('error', `Could not load the components of ${esc(version)}: ${esc(e.message)}`);
+    }
+    renderPatch();
+  }
+
+  const changedSinceBase = (r) =>
+    !!(r.modified && R.baseDate && new Date(r.modified).getTime() > new Date(R.baseDate).getTime());
+
+  function filteredPatchRows() {
+    const type = $('relPatchType').value;
+    const find = $('relPatchSearch').value.trim().toLowerCase();
+    const changedOnly = $('relPatchChangedOnly').checked;
+    const tickedOnly = $('relPatchSelectedOnly').checked;
+    return R.baseRows.filter((r) =>
+      (!type || r.type === type) &&
+      (!find || r.member.toLowerCase().includes(find)) &&
+      (!changedOnly || changedSinceBase(r)) &&
+      (!tickedOnly || R.selection.has(key(r.type, r.member))));
+  }
+
+  function renderPatch() {
+    const rows = filteredPatchRows();
+    const shown = rows.slice(0, MAX_ROWS);
+    $('relPatchBody').innerHTML = shown.map((r) => {
+      const k = key(r.type, r.member);
+      const changed = changedSinceBase(r);
+      return `<tr class="${R.selection.has(k) ? 'is-selected' : ''}">
+        <td class="chk"><input type="checkbox" data-k="${esc(k)}" ${R.selection.has(k) ? 'checked' : ''} ${r.inOrg ? '' : 'disabled title="Not in the org: nothing to retrieve"'}></td>
+        <td>${esc(r.member)}${changed ? ' <span class="badge badge-modified">changed</span>' : ''}${r.inOrg ? '' : ' <span class="badge badge-orgonly">Not in org</span>'}</td>
+        <td>${esc(r.type)}</td>
+        <td>${esc(fmtDate(r.modified))}</td>
+        <td>${esc(r.modifiedBy || '')}</td>
+      </tr>`;
+    }).join('');
+    $('relPatchEmpty').hidden = rows.length > 0;
+    $('relPatchEmpty').textContent = R.base ? 'No components match.' : 'Pick the version to patch.';
+    $('relPatchCount').textContent = `[${R.selection.size} ticked of ${R.baseRows.length}]` +
+      (rows.length > MAX_ROWS ? ` (first ${MAX_ROWS} shown; use Find)` : '');
+    $('relPatchAll').checked = shown.length > 0 && shown.every((r) => !r.inOrg || R.selection.has(key(r.type, r.member)));
+    $('relPatchBody').querySelectorAll('input[data-k]').forEach((cb) => {
+      cb.onchange = () => {
+        if (cb.checked) R.selection.add(cb.dataset.k);
+        else R.selection.delete(cb.dataset.k);
+        renderPatch();
+      };
+    });
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Save the request
+   * ---------------------------------------------------------------- */
+
+  async function save() {
+    const type = relType();
+    const body = {
+      type,
+      version: $('relVersion').value.trim(),
+      versionName: $('relName').value.trim(),
+      description: $('relDescription').value.trim(),
+      promote: $('relPromote').checked,
+      allowRemovals: type !== 'patch' && $('relAllowRemovals').checked,
+    };
+    if (type === 'patch') {
+      body.baseVersion = $('relBase').value;
+      const components = {};
+      for (const k of R.selection) {
+        const i = k.indexOf('|');
+        (components[k.slice(0, i)] = components[k.slice(0, i)] || []).push(k.slice(i + 1));
+      }
+      body.components = components;
+    }
+    if (R.info && R.info.requestStatus === 'pending' &&
+      !confirm('A release request that has not been built yet is already saved. Replace it?')) return;
+
+    const btn = $('btnRelSave');
+    btn.disabled = true;
+    try {
+      const res = await pm().api('/api/release', { method: 'POST', body: JSON.stringify(body) });
+      R.info = res.info;
+      renderInfo();
+      const v = expectedVersion(res.request.type, res.request.version, res.request.baseVersion);
+      pm().message('success',
+        `Release request saved to <code>${esc(res.file)}</code>` +
+        (res.patch ? ` and ${res.patch.count} component(s) to <code>${esc(res.patch.file)}</code>` : '') +
+        `. Nothing is built until you <b>Commit &amp; Push</b> it.`, true);
+      $('gitMessage').value = `Request ${res.request.type} release ${v}`.trim() +
+        (res.request.baseVersion ? ` (patch of ${res.request.baseVersion})` : '');
+      await loadGit();
+    } catch (e) {
+      pm().message('error', esc(e.message));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Git status + push
+   * ---------------------------------------------------------------- */
+
+  async function loadGit() {
+    try {
+      R.git = await pm().api('/api/git/status');
+    } catch (e) {
+      R.git = { repo: false, error: e.message };
+    }
+    renderGit();
+  }
+
+  function renderGit() {
+    const g = R.git;
+    if (!g || !g.repo) {
+      $('gitRemote').textContent = (g && g.error) || 'Not a git repository';
+      $('gitBranch').textContent = '';
+      $('gitFilesBody').innerHTML = '';
+      $('gitFilesEmpty').hidden = false;
+      $('btnGitPush').disabled = true;
+      return;
+    }
+    $('gitRemote').innerHTML = g.actionsUrl
+      ? `${esc(g.remote)} &middot; <a href="${esc(g.actionsUrl)}" target="_blank" rel="noopener">Actions</a>`
+      : esc(g.remote || '(no origin remote)');
+    $('gitBranch').innerHTML = esc(g.branch) +
+      (g.branch !== 'main' ? ' <span class="badge badge-orgonly">the workflows run on main</span>' : '') +
+      (g.ahead ? ` <span class="badge badge-new">${g.ahead} to push</span>` : '') +
+      (g.behind ? ` <span class="badge badge-wild">${g.behind} behind</span>` : '');
+    $('gitFilesBody').innerHTML = g.files.map((f) => {
+      let note = '';
+      if (f.path === 'manifest/release.json') note = ' <span class="badge badge-modified">starts a release</span>';
+      else if (f.path === 'manifest/package.xml') note = ' <span class="badge badge-managed">starts a source sync</span>';
+      return `<tr><td class="mono">${esc(f.status)}</td><td class="mono">${esc(f.path)}${note}</td></tr>`;
+    }).join('');
+    $('gitFilesEmpty').hidden = g.files.length > 0;
+    $('gitFilesEmpty').textContent = g.ahead ? 'No uncommitted changes; local commits are waiting to be pushed.' : 'No changes to commit.';
+    $('btnGitPush').disabled = (!g.files.length && !g.ahead) || g.branch !== 'main';
+    if (!$('gitMessage').value) {
+      $('gitMessage').value = g.releaseChanged ? 'Request package release' : 'Update package.xml from the Package Manager';
+    }
+  }
+
+  async function push() {
+    const g = R.git;
+    if (!g || !g.repo) return;
+    const message = $('gitMessage').value.trim();
+    if (!message) { pm().message('warn', 'Enter a commit message first.', true); return; }
+
+    let confirmRelease = false;
+    const q = g.request;
+    if (g.releaseChanged && q && !q.invalid) {
+      const v = expectedVersion(q.type, q.version, q.baseVersion) || 'the next version';
+      const pkg = (R.info && R.info.package) || 'the package';
+      const what = `${q.type} release ${pkg} ${v}${q.baseVersion ? ` (patch of ${q.baseVersion})` : ''}`;
+      const text = q.promote === false
+        ? `This push starts a ${what} as a BETA build (not promoted).\n\nContinue?`
+        : `This push starts a ${what} and PROMOTES it to Released.\n\nA released version can't be deleted or changed afterwards.\n\nContinue?`;
+      if (!confirm(text)) return;
+      confirmRelease = true;
+    } else if (!confirm(`Commit ${g.files.length} file(s) and push to ${g.branch}?`)) {
+      return;
+    }
+
+    const btn = $('btnGitPush');
+    btn.disabled = true;
+    const busy = pm().message('info', '<span class="spinner">Committing and pushing…</span>');
+    try {
+      const res = await pm().api('/api/git/push', { method: 'POST', body: JSON.stringify({ message, confirmRelease }) });
+      busy.remove();
+      const started = res.releaseRequested ? 'The <b>Package release</b> workflow is starting'
+        : res.syncRequested ? 'The <b>Sync source from org</b> workflow is starting' : '';
+      pm().message('success',
+        `Pushed <code>${esc(res.head)}</code>.` +
+        (started ? ` ${started}` : '') +
+        (res.actionsUrl ? `: <a href="${esc(res.actionsUrl)}" target="_blank" rel="noopener">watch it in GitHub Actions</a>.` : (started ? '.' : '')));
+      $('gitMessage').value = '';
+      await Promise.all([loadGit(), (async () => { R.info = await pm().api('/api/release'); renderInfo(); })()]);
+    } catch (e) {
+      busy.remove();
+      pm().message('error', esc(e.message));
+      loadGit();
+    } finally {
+      btn.disabled = false;
+      renderGit();
+    }
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Wiring
+   * ---------------------------------------------------------------- */
+
+  function wire() {
+    R.wired = true;
+    document.querySelectorAll('input[name="relType"]').forEach((r) => { r.onchange = renderType; });
+    $('relBase').onchange = renderType;
+    $('btnRelRefresh').onclick = load;
+    $('btnRelSave').onclick = save;
+    $('relPatchType').onchange = renderPatch;
+    $('relPatchSearch').oninput = renderPatch;
+    $('relPatchChangedOnly').onchange = renderPatch;
+    $('relPatchSelectedOnly').onchange = renderPatch;
+    $('relPatchAll').onchange = (e) => {
+      for (const r of filteredPatchRows().slice(0, MAX_ROWS)) {
+        if (!r.inOrg) continue;
+        if (e.target.checked) R.selection.add(key(r.type, r.member));
+        else R.selection.delete(key(r.type, r.member));
+      }
+      renderPatch();
+    };
+    $('btnGitRefresh').onclick = loadGit;
+    $('btnGitPush').onclick = push;
+  }
+
+  window.PkgMgrRelease = {
+    show() {
+      if (!window.PkgMgr) return;
+      if (!R.wired) wire();
+      load();
+    },
+  };
+})();

@@ -958,7 +958,311 @@ const api = {
       components: all,
     };
   },
+
+  /* ---------- Release tab: manifest/release.json + git push ---------- */
+
+  /** Recorded versions (releases/), the current request and what CI will build next. */
+  async 'GET /api/release'() {
+    return releaseInfo();
+  },
+
+  /** Every component of one recorded version (releases/<version>/package.xml). */
+  async 'GET /api/release/components'(session, q) {
+    const types = await releaseComponents(q.version);
+    return { version: q.version, types };
+  },
+
+  /** Write manifest/release.json (and manifest/patch.xml for a patch). */
+  async 'POST /api/release'(session, q, body) {
+    return saveReleaseRequest(session, body || {});
+  },
+
+  async 'GET /api/git/status'() {
+    return gitStatus();
+  },
+
+  /** Commit manifest/, force-app/ and sfdx-project.json, then push to main. */
+  async 'POST /api/git/push'(session, q, body) {
+    return gitPush(body || {});
+  },
 };
+
+/* ------------------------------------------------------------------ *
+ * Release requests
+ *
+ * The Release tab writes manifest/release.json (and manifest/patch.xml for a
+ * patch). Pushing it to main starts .github/workflows/package-release.yml,
+ * which builds the 2GP version from the source org. The checks here mirror
+ * the workflow's own (scripts/ci/guard.mjs), so a bad request fails before
+ * it is pushed rather than in the middle of a build.
+ * ------------------------------------------------------------------ */
+
+const RELEASE_FILE = 'manifest/release.json';
+const PATCH_FILE = 'manifest/patch.xml';
+const RELEASE_TYPES = ['major', 'minor', 'patch'];
+const PUSH_PATHS = ['manifest', 'force-app', 'sfdx-project.json'];
+
+/** "1.3.0" or "1.3.0.2" -> [1, 3, 0]; anything else -> null. */
+const parseVer = (s) => {
+  const m = String(s || '').trim().match(/^(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+};
+const cmpVer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const typesToMap = (types) => new Map(types.map((t) => [t.name, new Set(t.members)]));
+const coveredBy = (map, type, member) => {
+  const set = map.get(type);
+  return !!set && (set.has(member) || (set.has('*') && wildcardCovers(type, member)));
+};
+
+/** releases/<version>/release.json records, newest first. */
+async function releaseRecords() {
+  const dir = path.join(REPO_ROOT, 'releases');
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const name of await fsp.readdir(dir)) {
+    const file = path.join(dir, name, 'release.json');
+    if (!fs.existsSync(file)) continue;
+    try {
+      const rec = JSON.parse(await fsp.readFile(file, 'utf8'));
+      if (parseVer(rec.version)) out.push({ ...rec, hasPackageXml: fs.existsSync(path.join(dir, name, 'package.xml')) });
+    } catch { /* an unreadable record is skipped, CI reports it */ }
+  }
+  return out.sort((a, b) => cmpVer(parseVer(b.version), parseVer(a.version)));
+}
+
+/** The component list recorded for a version, as package.xml types. */
+async function releaseComponents(version) {
+  const v = parseVer(version);
+  if (!v || v.join('.') !== String(version).trim()) throw new Error('Invalid version');
+  const file = path.join(REPO_ROOT, 'releases', v.join('.'), 'package.xml');
+  if (!fs.existsSync(file)) throw new Error(`releases/${v.join('.')}/package.xml not found`);
+  return parsePackageXml(await fsp.readFile(file, 'utf8')).types;
+}
+
+/** What CI will number the next minor / major / patch, from the released records. */
+function nextVersions(records) {
+  const released = records.filter((r) => r.promoted).map((r) => parseVer(r.version)).sort(cmpVer);
+  const top = released[released.length - 1];
+  if (!top) return { patch: {} };
+  const patch = {};
+  for (const [maj, min, p] of released) {
+    const line = `${maj}.${min}`;
+    patch[line] = Math.max(patch[line] || 0, p + 1);
+  }
+  return {
+    minor: `${top[0]}.${top[1] + 1}.0`,
+    major: `${top[0] + 1}.0.0`,
+    patch: Object.fromEntries(Object.entries(patch).map(([line, n]) => [line, `${line}.${n}`])),
+  };
+}
+
+/** Components in `fromTypes` that `toMap` no longer covers (containers and `*` left out). */
+function missingFrom(fromTypes, toMap) {
+  const out = [];
+  for (const t of fromTypes) {
+    if (CONTAINER_TYPES.has(t.name)) continue;
+    for (const m of t.members) if (m !== '*' && !coveredBy(toMap, t.name, m)) out.push({ type: t.name, member: m });
+  }
+  return out;
+}
+
+async function readReleaseRequest() {
+  const file = path.join(REPO_ROOT, RELEASE_FILE);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(await fsp.readFile(file, 'utf8'));
+  } catch (e) {
+    return { invalid: `${RELEASE_FILE} is not valid JSON (${e.message})` };
+  }
+}
+
+async function releaseInfo() {
+  const [records, request, proj] = await Promise.all([releaseRecords(), readReleaseRequest(), projectInfo()]);
+  const dir = proj.packageDirectories.find((d) => d.default) || proj.packageDirectories[0] || {};
+
+  // The ancestor of the next minor/major: the newest released non-patch version.
+  const latest = records.find((r) => r.promoted && r.hasPackageXml && parseVer(r.version)[2] === 0) || null;
+  let removedSinceLatest = [];
+  const manifestFile = manifestPath(CONFIG.manifest);
+  if (latest && fs.existsSync(manifestFile)) {
+    const current = parsePackageXml(await fsp.readFile(manifestFile, 'utf8'));
+    removedSinceLatest = missingFrom(await releaseComponents(latest.version), typesToMap(current.types));
+  }
+
+  const done = request && request.requestId ? records.find((r) => r.requestId === request.requestId) : null;
+  return {
+    package: dir.package || '',
+    namespace: proj.namespace,
+    records,
+    next: nextVersions(records),
+    latestVersion: latest ? latest.version : null,
+    removedSinceLatest,
+    request,
+    requestStatus: !request ? 'none' : request.invalid ? 'invalid' : done ? `released as ${done.version}` : 'pending',
+    files: { request: RELEASE_FILE, patch: PATCH_FILE },
+  };
+}
+
+async function saveReleaseRequest(session, body) {
+  const type = String(body.type || '').trim().toLowerCase();
+  if (!RELEASE_TYPES.includes(type)) throw new Error('Pick a release type: Major, Minor or Patch.');
+  const version = String(body.version || '').trim();
+  if (version && !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Version must look like 1.3.0, or be left blank for the next number.');
+
+  const request = {
+    requestId: new Date().toISOString(),
+    requestedBy: session.user.username,
+    type,
+    version,
+    baseVersion: '',
+    patchManifest: '',
+    versionName: String(body.versionName || '').trim().slice(0, 255),
+    description: String(body.description || '').trim().slice(0, 4000),
+    promote: body.promote !== false,
+    allowRemovals: false,
+  };
+
+  let patch = null;
+  if (type === 'patch') {
+    const base = String(body.baseVersion || '').trim();
+    const rec = (await releaseRecords()).find((r) => r.version === base);
+    if (!rec || !rec.promoted) throw new Error(`Pick a released version to patch${base ? ` (${base} is not a released version under releases/)` : ''}.`);
+    const bv = parseVer(base);
+    const v = version && parseVer(version);
+    if (v && (v[0] !== bv[0] || v[1] !== bv[1] || v[2] < 1)) throw new Error(`A patch of ${base} must be numbered ${bv[0]}.${bv[1]}.N, with N of 1 or more.`);
+
+    const baseMap = typesToMap(await releaseComponents(base));
+    const types = [];
+    const notInBase = [];
+    for (const [t, members] of Object.entries(body.components || {})) {
+      if (!SAFE_NAME.test(t) || !Array.isArray(members)) throw new Error(`Invalid component type: ${t}`);
+      const names = [...new Set(members.map((m) => String(m).trim()).filter((m) => m && m !== '*'))];
+      for (const m of names) if (!coveredBy(baseMap, t, m)) notInBase.push(`${t}: ${m}`);
+      if (names.length) types.push({ name: t, members: names });
+    }
+    if (!types.length) throw new Error('Tick at least one component to patch.');
+    if (notInBase.length) throw new Error(`A patch can't add components. Not in ${base}: ${notInBase.join(', ')}. Ship them in the next minor version.`);
+
+    const apiVersion = (await projectInfo()).apiVersion;
+    const written = await withManifestLock(() => writeManifest(manifestPath(PATCH_FILE), { fullName: null, version: apiVersion, types }));
+    patch = { file: written.file, count: types.reduce((n, t) => n + t.members.length, 0) };
+    request.baseVersion = base;
+    request.patchManifest = PATCH_FILE;
+  } else {
+    request.allowRemovals = body.allowRemovals === true;
+    const info = await releaseInfo();
+    if (info.removedSinceLatest.length && !request.allowRemovals) {
+      throw new Error(`${info.removedSinceLatest.length} component(s) of ${info.latestVersion} are no longer in package.xml ` +
+        `(${info.removedSinceLatest.slice(0, 10).map((c) => `${c.type}: ${c.member}`).join(', ')}` +
+        `${info.removedSinceLatest.length > 10 ? ', …' : ''}). Add them back, or tick "Allow removing components".`);
+    }
+  }
+
+  const file = path.join(REPO_ROOT, RELEASE_FILE);
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, `${JSON.stringify(request, null, 2)}\n`, 'utf8');
+  return { file: RELEASE_FILE, request, patch, info: await releaseInfo() };
+}
+
+/* ------------------------------------------------------------------ *
+ * Git: commit + push from the Release tab. Runs git without a shell, so
+ * arguments (the commit message) need no quoting.
+ * ------------------------------------------------------------------ */
+
+function runGit(args) {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, { cwd: REPO_ROOT, windowsHide: true });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => resolve({ code: -1, out, err: `Could not run git (${e.message}). Is git installed and on PATH?` }));
+    child.on('close', (code) => resolve({ code, out, err }));
+  });
+}
+
+async function git(args) {
+  const r = await runGit(args);
+  if (r.code !== 0) throw new Error((r.err || r.out || `git ${args[0]} failed`).trim());
+  return r.out;
+}
+
+/** https://github.com/owner/repo(.git) or git@github.com:owner/repo(.git) -> the repo's Actions page. */
+function actionsUrl(remote) {
+  const m = String(remote || '').trim().match(/github\.com[/:]([^/]+)\/(.+?)(?:\.git)?$/);
+  return m ? `https://github.com/${m[1]}/${m[2]}/actions` : null;
+}
+
+async function gitStatus() {
+  const inside = await runGit(['rev-parse', '--is-inside-work-tree']);
+  if (inside.code !== 0) return { repo: false, error: `${REPO_ROOT} is not a git repository.` };
+
+  const out = await git(['status', '--porcelain=v1', '--branch', '--untracked-files=all', '--', ...PUSH_PATHS]);
+  const lines = out.split(/\r?\n/).filter(Boolean);
+  const head = lines[0] && lines[0].startsWith('## ') ? lines.shift().slice(3) : '';
+  const m = head.match(/^(.+?)(?:\.\.\.(\S+))?(?: \[(.*)\])?$/) || [];
+  const counts = m[3] || '';
+  const files = lines.map((l) => ({ status: l.slice(0, 2).trim() || '?', path: l.slice(3).replace(/^"|"$/g, '') }));
+  const remote = (await runGit(['remote', 'get-url', 'origin'])).out.trim();
+  const releaseChanged = files.some((f) => f.path === RELEASE_FILE);
+  return {
+    repo: true,
+    branch: (m[1] || '').replace(/^No commits yet on /, ''),
+    upstream: m[2] || null,
+    ahead: Number((counts.match(/ahead (\d+)/) || [])[1] || 0),
+    behind: Number((counts.match(/behind (\d+)/) || [])[1] || 0),
+    files,
+    paths: PUSH_PATHS,
+    remote,
+    actionsUrl: actionsUrl(remote),
+    releaseChanged,
+    request: releaseChanged ? await readReleaseRequest() : null,
+  };
+}
+
+async function gitPush(body) {
+  const message = String(body.message || '').trim();
+  if (!message) throw new Error('Enter a commit message.');
+  if (message.length > 500) throw new Error('Keep the commit message under 500 characters.');
+
+  const status = await gitStatus();
+  if (!status.repo) throw new Error(status.error);
+  if (status.branch !== 'main') throw new Error(`The release workflows run on main, but the repo is on "${status.branch}". Switch to main first.`);
+  if (!status.files.length && !status.ahead) throw new Error('Nothing to push: manifest/, force-app/ and sfdx-project.json have no changes.');
+  if (status.releaseChanged && status.request && !status.request.invalid && body.confirmRelease !== true) {
+    throw new Error('This push starts a release. Confirm it first.');
+  }
+
+  // Hold the manifest lock so no package.xml write lands mid-commit.
+  return withManifestLock(async () => {
+    let committed = [];
+    if (status.files.length) {
+      await git(['add', '-A', '--', ...PUSH_PATHS]);
+      committed = (await git(['diff', '--cached', '--name-only', '--', ...PUSH_PATHS])).split(/\r?\n/).filter(Boolean);
+      if (committed.length) await git(['commit', '-m', message, '--', ...PUSH_PATHS]);
+    }
+
+    // The CI bot commits to main too (source sync, release records): take those first.
+    const pull = await runGit(['pull', '--rebase', '--autostash', 'origin', 'main']);
+    if (pull.code !== 0) {
+      await runGit(['rebase', '--abort']);
+      throw new Error(`${committed.length ? 'Committed locally, but ' : ''}pulling main failed, so nothing was pushed: ` +
+        `${(pull.err || pull.out).trim()} Resolve it with git, then press Commit & Push again.`);
+    }
+    const push = await runGit(['push', 'origin', 'HEAD:main']);
+    if (push.code !== 0) throw new Error(`${committed.length ? 'Committed locally, but ' : ''}the push failed: ${(push.err || push.out).trim()}`);
+
+    return {
+      pushed: true,
+      head: (await git(['log', '-1', '--format=%h %s'])).trim(),
+      committed,
+      releaseRequested: status.releaseChanged,
+      syncRequested: committed.includes(CONFIG.manifest.replace(/\\/g, '/')),
+      request: status.releaseChanged ? status.request : null,
+      actionsUrl: status.actionsUrl,
+    };
+  });
+}
 
 /* ------------------------------------------------------------------ *
  * Package baseline - what the latest package actually contains

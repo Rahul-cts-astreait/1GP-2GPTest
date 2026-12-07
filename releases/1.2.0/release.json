@@ -1,0 +1,21 @@
+{
+  "package": "TEST1_2GP",
+  "version": "1.2.0",
+  "buildNumber": "1.2.0.1",
+  "subscriberPackageVersionId": "04taj000000rHHFAA2",
+  "type": "minor",
+  "versionName": "Converted from 1GP",
+  "description": "Created by sf package convert from the released 1GP package (033gK000000WKd7QAG). Baseline for the first 2GP version built from source.",
+  "ancestor": null,
+  "ancestorId": null,
+  "promoted": true,
+  "codeCoverage": null,
+  "tag": "v1.2.0",
+  "branch": "main",
+  "requestId": null,
+  "requestedBy": null,
+  "builtFrom": null,
+  "workflowRun": null,
+  "createdAt": "2026-11-19",
+  "installUrl": "https://login.salesforce.com/packaging/installPackage.apexp?p0=04taj000000rHHFAA2"
+}

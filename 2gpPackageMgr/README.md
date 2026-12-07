@@ -298,6 +298,53 @@ Every row on the Package Components tab has an **Action** column: **Remove** for
 package.xml, **Add** for everything else that exists in the org. Ticking several and using the
 buttons does the same in bulk.
 
+## Release tab: building 2GP versions through GitHub
+
+The **Release** tab hands the package over to the GitHub Actions workflows in
+`.github/workflows/`. Nothing is built on your machine.
+
+1. **Released Versions** lists `releases/<version>/release.json`, the record the release
+   workflow writes after each release (04t, build number, install link).
+2. **New Release Request**: pick **Minor**, **Major** or **Patch**. Leave Version blank for the next
+   number (shown beside it). **Save Release Request** writes `manifest/release.json`:
+
+   ```json
+   {
+     "requestId": "2026-12-08T10:15:00.000Z",
+     "requestedBy": "you@example.com",
+     "type": "minor",
+     "version": "",
+     "baseVersion": "",
+     "patchManifest": "",
+     "versionName": "Dec release",
+     "description": "What changed",
+     "promote": true,
+     "allowRemovals": false
+   }
+   ```
+
+   - **Promote to Released** (on by default) releases the version. A released version can't be
+     deleted. Untick it for a test build: a beta, with nothing committed or tagged.
+   - **Minor / Major**: if package.xml no longer has components that are in the latest released
+     version, the request is refused until you add them back or tick **Allow removing components**.
+   - **Patch**: pick the released version to patch and tick the components to refresh from the org.
+     They go to `manifest/patch.xml`. Only components already in that version can be ticked (a patch
+     can't add components). **Changed in the org since the base version only** narrows the list using
+     each component's last-modified date in the org.
+3. **Push to GitHub** shows what changed under `manifest/`, `force-app/` and `sfdx-project.json`.
+   **Commit & Push** commits only those paths, pulls main (the CI bot commits there too), and pushes.
+   If `release.json` is part of the push, it asks you to confirm the version that will be released.
+
+What the push starts:
+
+| Pushed | Workflow | What it does |
+|---|---|---|
+| `manifest/package.xml` | **Sync source from org** | Retrieves every listed component from the source org into `force-app` (removed ones are deleted) and commits it to main. |
+| `manifest/release.json` | **Package release** | Minor/major: retrieves all of package.xml, checks for removed components, creates and promotes `X.Y.0`, records `releases/X.Y.0/`, tags `vX.Y.0`. Patch: branches `patch/X.Y` from tag `vX.Y.0`, retrieves only `patch.xml`'s components, creates and promotes `X.Y.Z`, tags `vX.Y.Z`, and copies the record to main. |
+
+Both workflows can also be started from GitHub's Actions tab. A request that was already released (same
+`requestId` in a `releases/*/release.json`) is skipped, so re-running a workflow never releases twice.
+
 ## Notes and limits
 
 - Sessions live in server memory only, one per browser tab, and expire after 8 hours idle.

@@ -120,6 +120,50 @@ sf package push-upgrade schedule --migrate-to-2gp --package 04tXXXXXXXXXXXX \
   --org-list 00DXXXXXXXXXXXX --target-dev-hub <devHub>
 ```
 
+## Path 2b – release 2GP versions from GitHub Actions
+
+After the convert, new versions are built by GitHub Actions from the source
+org, driven by the **2GP Package Manager** (`2gpPackageMgr/`, see its README):
+
+```
+Package Manager ── Add/Remove ──► manifest/package.xml ─┐
+                └─ Release tab ─► manifest/release.json  ├─ Commit & Push ─► main
+                                  manifest/patch.xml    ─┘
+GitHub Actions
+  sync-source.yml      package.xml pushed  → retrieve from the source org → commit force-app
+  package-release.yml  release.json pushed → retrieve → check → create → promote
+                                             → releases/X.Y.Z/ + tag vX.Y.Z
+```
+
+| Where | What |
+|---|---|
+| `force-app/` | The packaged source, kept equal to the source org by the workflows |
+| `releases/<version>/` | `package.xml` of that version, `release.json` (04t, build, ancestor, request), `CHANGES.md` |
+| tags `vX.Y.Z` | The full source of each released version |
+| branches `patch/X.Y` | Patch versions of X.Y, started from tag `vX.Y.0` |
+| `scripts/ci/` | The Node scripts the workflows run (no npm dependencies) |
+
+**One-time setup**
+
+1. Add two repository secrets (GitHub → Settings → Secrets and variables → Actions). Each is the
+   `sfdxAuthUrl` value from `sf org display -o <alias> --verbose --json`:
+   - `SF_SOURCE_AUTH_URL`: the source org (`Test2GP`)
+   - `SF_DEVHUB_AUTH_URL`: the Dev Hub (`Test2GPHub`)
+2. GitHub → Settings → Actions → General → Workflow permissions: **Read and write permissions**.
+3. Tag the source of the last converted version, so 1.2.x patches have a base:
+   `git tag v1.2.0 <commit> && git push origin v1.2.0`.
+4. Patch versions of a 2GP managed package must be enabled by Salesforce Partner Support. Until
+   then, patch builds fail at `sf package version create`. Minor and major releases don't need it.
+
+**Run the scripts locally** (PowerShell; the workflows use the aliases `source` and `devhub`):
+
+```powershell
+$env:DEVHUB = "Test2GPHub"
+node scripts/ci/release-plan.mjs --request <a release.json>   # what would be built
+node scripts/ci/guard.mjs                                     # removed / added components
+node scripts/ci/retrieve-source.mjs --manifest manifest/package.xml --mode mirror --target-org Test2GP
+```
+
 ## Path 3 – install / deploy to production
 
 **Install a package version** (no Apex tests run in the subscriber org):

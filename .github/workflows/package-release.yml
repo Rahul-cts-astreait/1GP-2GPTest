@@ -1,0 +1,231 @@
+# Builds (and by default promotes) a 2GP package version.
+#
+# Started by pushing manifest/release.json to main (the Package Manager's
+# Release tab writes it), or by hand from the Actions tab ("Run workflow").
+#
+#   minor / major: retrieve everything in manifest/package.xml from the source
+#                  org -> check for removed components -> create X.Y.0 ->
+#                  promote -> record releases/X.Y.0/ -> commit + tag vX.Y.0 on main
+#   patch:         branch patch/X.Y (from tag vX.Y.0) -> retrieve only the
+#                  components in manifest/patch.xml -> check they are all in
+#                  the base version -> create X.Y.Z -> promote -> record ->
+#                  commit + tag vX.Y.Z on patch/X.Y, copy the record to main
+#
+# "promote": true releases the version. That can't be undone. Use
+# "promote": false for a test build (a beta you can delete); nothing is
+# committed or tagged for a beta.
+#
+# Secrets: SF_DEVHUB_AUTH_URL, SF_SOURCE_AUTH_URL
+#          (sf org display -o <alias> --verbose --json -> sfdxAuthUrl)
+# Settings > Actions > General > Workflow permissions: "Read and write".
+
+name: Package release
+
+on:
+  push:
+    branches: [main]
+    paths: [manifest/release.json]
+  workflow_dispatch:
+    inputs:
+      type:
+        description: Release type
+        type: choice
+        options: [minor, major, patch]
+        default: minor
+      version:
+        description: Version X.Y.Z (blank = next number)
+        required: false
+      baseVersion:
+        description: "Patch only: released version to patch, e.g. 1.3.0"
+        required: false
+      patchManifest:
+        description: "Patch only: manifest listing the components to patch"
+        required: false
+        default: manifest/patch.xml
+      versionName:
+        description: Version name
+        required: false
+      description:
+        description: Version description
+        required: false
+      promote:
+        description: Promote to Released (cannot be undone)
+        type: boolean
+        default: true
+      allowRemovals:
+        description: Allow components of the previous version to be removed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# Shared with sync-source.yml so a sync and a release never overlap.
+concurrency:
+  group: packaging
+  cancel-in-progress: false
+
+env:
+  DEVHUB: devhub
+  SOURCE_ORG: source
+  SF_DISABLE_AUTOUPDATE: "true"
+  SF_DISABLE_TELEMETRY: "true"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Salesforce CLI
+        run: npm install --global @salesforce/cli
+
+      # A patch run switches to a branch that may predate scripts/ci.
+      - name: Keep the CI scripts outside the working tree
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci"
+          cp scripts/ci/*.mjs "$RUNNER_TEMP/ci/"
+          echo "CI_DIR=$RUNNER_TEMP/ci" >> "$GITHUB_ENV"
+
+      - name: Log in to the Dev Hub and the source org
+        env:
+          DEVHUB_AUTH_URL: ${{ secrets.SF_DEVHUB_AUTH_URL }}
+          SOURCE_AUTH_URL: ${{ secrets.SF_SOURCE_AUTH_URL }}
+        run: |
+          if [ -z "$DEVHUB_AUTH_URL" ] || [ -z "$SOURCE_AUTH_URL" ]; then
+            echo "::error::Add the SF_DEVHUB_AUTH_URL and SF_SOURCE_AUTH_URL repository secrets (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/devhub.url" "$RUNNER_TEMP/source.url"' EXIT
+          printf '%s' "$DEVHUB_AUTH_URL" > "$RUNNER_TEMP/devhub.url"
+          printf '%s' "$SOURCE_AUTH_URL" > "$RUNNER_TEMP/source.url"
+          sf org login sfdx-url --sfdx-url-file "$RUNNER_TEMP/devhub.url" --alias "$DEVHUB" --set-default-dev-hub
+          sf org login sfdx-url --sfdx-url-file "$RUNNER_TEMP/source.url" --alias "$SOURCE_ORG"
+
+      - name: Plan the release
+        id: plan
+        env:
+          INPUT_TYPE: ${{ inputs.type }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BASE_VERSION: ${{ inputs.baseVersion }}
+          INPUT_PATCH_MANIFEST: ${{ inputs.patchManifest }}
+          INPUT_VERSION_NAME: ${{ inputs.versionName }}
+          INPUT_DESCRIPTION: ${{ inputs.description }}
+          INPUT_PROMOTE: ${{ inputs.promote }}
+          INPUT_ALLOW_REMOVALS: ${{ inputs.allowRemovals }}
+        run: node "$CI_DIR/release-plan.mjs"
+
+      - name: Configure git
+        if: steps.plan.outputs.skip == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Switch to the patch branch
+        if: steps.plan.outputs.skip == 'false' && steps.plan.outputs.type == 'patch'
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          BASE_TAG: ${{ steps.plan.outputs.baseTag }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          elif git rev-parse -q --verify "refs/tags/$BASE_TAG" >/dev/null; then
+            git checkout -b "$BRANCH" "$BASE_TAG"
+          else
+            echo "::error::Tag $BASE_TAG not found. Tag the commit holding the $BASE_TAG source: git tag $BASE_TAG <commit> && git push origin $BASE_TAG"
+            exit 1
+          fi
+          echo "Building on $(git rev-parse --abbrev-ref HEAD) at $(git rev-parse --short HEAD)"
+
+      - name: Retrieve the source from the org
+        if: steps.plan.outputs.skip == 'false'
+        env:
+          MANIFEST: ${{ steps.plan.outputs.manifest }}
+          MODE: ${{ steps.plan.outputs.type == 'patch' && 'overlay' || 'mirror' }}
+        run: node "$CI_DIR/retrieve-source.mjs" --manifest "$MANIFEST" --mode "$MODE" --target-org "$SOURCE_ORG"
+
+      - name: Check component changes
+        if: steps.plan.outputs.skip == 'false'
+        run: node "$CI_DIR/guard.mjs"
+
+      - name: Set the version in sfdx-project.json
+        if: steps.plan.outputs.skip == 'false'
+        run: node "$CI_DIR/set-version.mjs"
+
+      - name: Create ${{ steps.plan.outputs.promote == 'true' && 'and promote ' || '' }}the package version
+        id: build
+        if: steps.plan.outputs.skip == 'false'
+        run: node "$CI_DIR/create-version.mjs"
+
+      - name: Record the release
+        if: steps.plan.outputs.skip == 'false'
+        run: node "$CI_DIR/record-release.mjs"
+
+      - name: Commit, tag and push
+        if: steps.plan.outputs.skip == 'false' && steps.build.outputs.promoted == 'true'
+        env:
+          TYPE: ${{ steps.plan.outputs.type }}
+          PACKAGE: ${{ steps.plan.outputs.package }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          ID: ${{ steps.build.outputs.id }}
+        run: |
+          git add -A force-app sfdx-project.json "releases/$VERSION"
+          git commit -m "Release $PACKAGE $VERSION ($ID) [skip ci]"
+
+          push_main() {
+            for attempt in 1 2 3; do
+              git push origin "$@" && return 0
+              echo "main moved on; rebasing and retrying ($attempt)…"
+              git pull --rebase origin main || { git rebase --abort; return 1; }
+            done
+            return 1
+          }
+
+          if [ "$TYPE" = "patch" ]; then
+            git tag -a "$TAG" -m "$PACKAGE $VERSION"
+            git push origin "HEAD:refs/heads/$BRANCH" "refs/tags/$TAG"
+            # Copy the record to main, so main lists every version.
+            git fetch origin main
+            git checkout -B main origin/main
+            git checkout "$TAG" -- "releases/$VERSION"
+            git commit -m "Record $PACKAGE $VERSION (patch of $BRANCH) [skip ci]"
+            push_main HEAD:main || { echo "::error::$VERSION is released and tagged, but releases/$VERSION could not be pushed to main. Copy it from tag $TAG."; exit 1; }
+          else
+            git pull --rebase origin main || { git rebase --abort; echo "::error::$VERSION is released, but the release commit conflicts with main. Its files are in the run's artifact."; exit 1; }
+            git tag -a "$TAG" -m "$PACKAGE $VERSION"
+            push_main HEAD:main "refs/tags/$TAG" || { echo "::error::$VERSION is released, but the release commit could not be pushed. Its files are in the run's artifact."; exit 1; }
+          fi
+
+      - name: Create the GitHub release
+        if: steps.plan.outputs.skip == 'false' && steps.build.outputs.promoted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.plan.outputs.package }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: gh release create "$TAG" --verify-tag --title "$PACKAGE $VERSION" --notes-file "releases/$VERSION/CHANGES.md"
+
+      - name: Keep the build files
+        if: always() && steps.plan.outputs.skip == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.plan.outputs.version }}-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            ci-tmp/*.json
+            ci-tmp/*.xml
+            releases/${{ steps.plan.outputs.version }}/
+            sfdx-project.json

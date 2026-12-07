@@ -30,6 +30,7 @@
   <a class="tab is-active" data-view="package" href="#package">Latest Release</a>
   <a class="tab" data-view="add" href="#add">Package Components<span id="addTabCount"></span></a>
   <a class="tab" data-view="xml" href="#xml">Package Manifest</a>
+  <a class="tab" data-view="release" href="#release">Release</a>
 </div>
 
 <div class="page">
@@ -273,9 +274,154 @@
 
   </div>
 
+  <!-- =============================== RELEASE ========================= -->
+  <div class="view" id="view-release" hidden>
+
+    <div class="crumb">Setup &rsaquo; Create &rsaquo; Packages &rsaquo; <a href="#package" data-view-link="package">Package Detail</a> &rsaquo; Release</div>
+
+    <div class="pageTitle">
+      <div class="pageTitleIcon">&#8679;</div>
+      <div class="ptBody">
+        <h1>Release</h1>
+        <h2 id="relPackageName">&hellip;</h2>
+      </div>
+    </div>
+
+    <div class="msg msg-info">
+      <span><b>Save Release Request</b> writes <code>manifest/release.json</code> (and, for a patch,
+      <code>manifest/patch.xml</code>). <b>Commit &amp; Push</b> sends it to GitHub with package.xml and force-app,
+      which starts the <b>Package release</b> workflow: it retrieves the source from the org, builds the 2GP version
+      and, when <b>Promote</b> is ticked, releases it. A released version can't be deleted. Pushing
+      <code>package.xml</code> alone only refreshes force-app from the org.</span>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Released Versions <span class="count" id="relCount"></span></h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnRelRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="pbBody flush">
+        <table class="list">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Subscriber Package Version</th>
+              <th>Released</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody id="relVersionsBody"></tbody>
+        </table>
+        <div class="empty" id="relVersionsEmpty" hidden>No versions recorded under <code>releases/</code> yet.</div>
+      </div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">New Release Request</h3>
+        <div class="pbButtons">
+          <button class="btn btnPrimary" id="btnRelSave">Save Release Request</button>
+        </div>
+      </div>
+      <div class="pbBody">
+        <table class="detail">
+          <tr><td class="lbl">Current Request</td>
+              <td class="val" colspan="3" id="relCurrent">&hellip;</td></tr>
+          <tr><td class="lbl">Release Type</td>
+              <td class="val">
+                <label class="chk-label"><input type="radio" name="relType" value="minor" checked> Minor</label>&nbsp;
+                <label class="chk-label"><input type="radio" name="relType" value="major"> Major</label>&nbsp;
+                <label class="chk-label"><input type="radio" name="relType" value="patch"> Patch</label>
+              </td>
+              <td class="lbl">Version</td>
+              <td class="val"><input type="text" id="relVersion" size="12" placeholder="next">
+                <span class="muted" id="relNextHint"></span></td></tr>
+          <tr id="relBaseRow" hidden><td class="lbl">Patch Of</td>
+              <td class="val" colspan="3"><select id="relBase"></select>
+                <span class="muted">A patch can only change components already in this version.</span></td></tr>
+          <tr><td class="lbl">Version Name</td>
+              <td class="val"><input type="text" id="relName" size="30" maxlength="255"></td>
+              <td class="lbl">Options</td>
+              <td class="val">
+                <label class="chk-label"><input type="checkbox" id="relPromote" checked> Promote to Released (can't be undone)</label><br>
+                <label class="chk-label" id="relAllowRemovalsLabel"><input type="checkbox" id="relAllowRemovals"> Allow removing components</label>
+              </td></tr>
+          <tr><td class="lbl">Description</td>
+              <td class="val" colspan="3"><textarea id="relDescription" rows="3" style="width:100%;font-family:inherit;font-size:12px"></textarea></td></tr>
+        </table>
+        <div id="relRemovals" class="msg msg-warn" hidden></div>
+      </div>
+    </div>
+
+    <div class="pb" id="relPatchBlock" hidden>
+      <div class="pbHeader">
+        <h3 class="pbTitle">Components To Patch <span class="count" id="relPatchCount"></span></h3>
+      </div>
+      <div class="filters">
+        <label for="relPatchType">Component Type:</label>
+        <select id="relPatchType"><option value="">-- All Types --</option></select>
+        <label for="relPatchSearch">Find:</label>
+        <input type="text" id="relPatchSearch" placeholder="Component name contains…">
+        <label class="chk-label"><input type="checkbox" id="relPatchChangedOnly"> Changed in the org since the base version only</label>
+        <label class="chk-label"><input type="checkbox" id="relPatchSelectedOnly"> Ticked only</label>
+      </div>
+      <div class="pbBody flush">
+        <table class="list">
+          <thead>
+            <tr>
+              <th class="chk"><input type="checkbox" id="relPatchAll" title="Tick all shown"></th>
+              <th>Component Name</th>
+              <th>Type</th>
+              <th>Last Modified In Org</th>
+              <th>Last Modified By</th>
+            </tr>
+          </thead>
+          <tbody id="relPatchBody"></tbody>
+        </table>
+        <div class="empty" id="relPatchEmpty" hidden>No components match.</div>
+      </div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Push to GitHub</h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnGitRefresh">Refresh</button>
+          <button class="btn btnPrimary" id="btnGitPush" disabled>Commit &amp; Push</button>
+        </div>
+      </div>
+      <div class="pbBody">
+        <table class="detail">
+          <tr><td class="lbl">Repository</td><td class="val mono" id="gitRemote">&hellip;</td>
+              <td class="lbl">Branch</td><td class="val" id="gitBranch">&hellip;</td></tr>
+          <tr><td class="lbl">Commit Message</td>
+              <td class="val" colspan="3"><input type="text" id="gitMessage" maxlength="500" style="width:100%"></td></tr>
+        </table>
+      </div>
+      <div class="pbBody flush">
+        <table class="list">
+          <thead>
+            <tr>
+              <th style="width:1%">Change</th>
+              <th>File (only manifest/, force-app/ and sfdx-project.json are committed)</th>
+            </tr>
+          </thead>
+          <tbody id="gitFilesBody"></tbody>
+        </table>
+        <div class="empty" id="gitFilesEmpty" hidden>No changes to commit.</div>
+      </div>
+    </div>
+
+  </div>
+
 </div>
 
 <script src="assets/session.js"></script>
+<script src="assets/release.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
