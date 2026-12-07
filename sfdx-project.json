@@ -1,0 +1,17 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true
+    }
+  ],
+  "name": "Test_2GP",
+  "namespace": "",
+  "sfdcLoginUrl": "https://login.salesforce.com",
+  "sourceApiVersion": "68.0",
+  "packageAliases": {
+    "TEST1_2GP": "0Hoaj0000007H2XCAU",
+    "TEST1_2GP@1.1.0-1-main": "04taj000000rAdxAAE",
+    "TEST1_2GP@1.2.0-1-main": "04taj000000rHHFAA2"
+  }
+}

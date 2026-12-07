@@ -1,0 +1,109 @@
+<template>
+  <lightning-card title={cardTitle} icon-name="custom:custom57">
+    <lightning-button-icon
+      slot="actions"
+      icon-name="utility:refresh"
+      alternative-text="Refresh"
+      title="Refresh"
+      onclick={handleRefresh}
+    ></lightning-button-icon>
+
+    <div class="slds-is-relative slds-p-horizontal_medium">
+      <template lwc:if={isLoading}>
+        <lightning-spinner
+          alternative-text="Loading"
+          size="small"
+        ></lightning-spinner>
+      </template>
+
+      <!-- Create form -->
+      <h3 class="slds-text-heading_small slds-m-bottom_x-small">
+        New Test Item
+      </h3>
+      <div
+        class="slds-grid slds-wrap slds-gutters_x-small slds-grid_vertical-align-end"
+      >
+        <div class="slds-col slds-size_1-of-1 slds-medium-size_2-of-5">
+          <lightning-input
+            label="Name"
+            name="name"
+            data-id="name"
+            value={newName}
+            max-length="80"
+            required
+            onchange={handleNameChange}
+          ></lightning-input>
+        </div>
+        <div class="slds-col slds-size_1-of-2 slds-medium-size_1-of-5">
+          <lightning-input
+            type="number"
+            label="Quantity"
+            name="quantity"
+            data-id="quantity"
+            value={newQuantity}
+            min="0"
+            step="1"
+            onchange={handleQuantityChange}
+          ></lightning-input>
+        </div>
+        <div class="slds-col slds-size_1-of-2 slds-medium-size_1-of-5">
+          <lightning-input
+            type="number"
+            label="Unit Price"
+            name="unitPrice"
+            data-id="unitPrice"
+            value={newUnitPrice}
+            min="0"
+            step="0.01"
+            formatter="currency"
+            onchange={handleUnitPriceChange}
+          ></lightning-input>
+        </div>
+        <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-5">
+          <lightning-button
+            class="create-button"
+            variant="brand"
+            label="Create"
+            onclick={handleCreate}
+          ></lightning-button>
+        </div>
+      </div>
+
+      <!-- Filter + list -->
+      <div class="slds-m-top_medium slds-size_1-of-1 slds-medium-size_1-of-3">
+        <lightning-combobox
+          name="statusFilter"
+          label="Filter by Status"
+          value={statusFilter}
+          options={statusOptions}
+          onchange={handleFilterChange}
+        ></lightning-combobox>
+      </div>
+
+      <div class="slds-m-vertical_small">
+        <template lwc:if={error}>
+          <div class="error-message slds-text-color_error" role="alert">
+            {error}
+          </div>
+        </template>
+        <template lwc:elseif={hasItems}>
+          <lightning-datatable
+            key-field="Id"
+            data={items}
+            columns={columns}
+            hide-checkbox-column
+            onrowaction={handleRowAction}
+          ></lightning-datatable>
+        </template>
+        <template lwc:else>
+          <p class="empty-message slds-text-color_weak">No Test Items found.</p>
+        </template>
+      </div>
+    </div>
+
+    <p slot="footer" class="slds-text-body_small slds-text-color_weak">
+      Marking an item Completed fires the "Test Item - Mark Processed" flow,
+      which calls Apex to stamp Processed Date.
+    </p>
+  </lightning-card>
+</template>
