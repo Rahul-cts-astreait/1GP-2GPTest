@@ -1,0 +1,405 @@
+/* Salesforce Classic "Setup" chrome, as used by the 1GP Package Manager. */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  color: #333;
+  background: #f8f8f8;
+}
+
+a { color: #015ba7; text-decoration: none; }
+a:hover { color: #005fb2; text-decoration: underline; }
+
+/* ------------------------------------------------------------------ *
+ * Global header + tabs
+ * ------------------------------------------------------------------ */
+
+.gh {
+  background: linear-gradient(180deg, #1b5691 0%, #123f70 100%);
+  color: #fff;
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gh img { display: block; }
+.gh-title { font-size: 14px; font-weight: bold; letter-spacing: .02em; }
+.gh-spacer { flex: 1; }
+
+.gh-user { font-size: 11px; color: #cfe0f0; text-align: right; line-height: 1.5; }
+.gh-user strong { color: #fff; display: block; font-size: 12px; }
+.gh-user a { color: #ffdf7e; }
+.gh-user a:hover { color: #fff; }
+
+.gh-org {
+  background: #0e3157;
+  color: #b9cfe6;
+  font-size: 11px;
+  padding: 4px 14px;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #0a2743;
+}
+.gh-org b { color: #fff; font-weight: bold; }
+
+.tabbar {
+  background: #eef1f5;
+  border-bottom: 3px solid #0b5cab;
+  padding: 6px 14px 0;
+  display: flex;
+  gap: 2px;
+}
+.tab {
+  padding: 6px 16px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #15497b;
+  background: #dbe3ec;
+  border: 1px solid #c3cede;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+.tab:hover { background: #e6ecf3; text-decoration: none; }
+.tab.is-active {
+  background: #0b5cab;
+  border-color: #0b5cab;
+  color: #fff;
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ *
+ * Page shell
+ * ------------------------------------------------------------------ */
+
+.page { background: #fff; min-height: calc(100vh - 92px); padding: 0 14px 40px; }
+
+.crumb { padding: 8px 0 2px; font-size: 11px; color: #666; }
+
+.pageTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 10px;
+  border-bottom: 2px solid #e0e3e5;
+  margin-bottom: 12px;
+}
+.pageTitleIcon {
+  width: 32px; height: 32px;
+  border-radius: 3px;
+  background: #0b5cab;
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: bold;
+  flex: none;
+}
+.pageTitle .ptBody { flex: 1; min-width: 0; }
+.pageTitle h1 { margin: 0; font-size: 11px; font-weight: normal; color: #666; text-transform: none; }
+.pageTitle h2 { margin: 1px 0 0; font-size: 18px; font-weight: bold; color: #222; }
+.pageTitle .ptHelp { font-size: 11px; white-space: nowrap; align-self: flex-start; padding-top: 6px; }
+
+/* ------------------------------------------------------------------ *
+ * Page blocks (detail + related lists)
+ * ------------------------------------------------------------------ */
+
+.pb {
+  border: 1px solid #e0e3e5;
+  background: #fff;
+  margin-bottom: 16px;
+}
+
+.pbHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #f2f3f3 100%);
+  border-bottom: 1px solid #e0e3e5;
+  flex-wrap: wrap;
+}
+.pbTitle { font-size: 13px; font-weight: bold; color: #222; margin: 0; }
+.pbTitle .count { font-weight: normal; color: #666; font-size: 11px; margin-left: 4px; }
+.pbButtons { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+
+.pbSubheader {
+  padding: 4px 8px;
+  background: #f2f3f3;
+  border-top: 1px solid #e0e3e5;
+  border-bottom: 1px solid #e0e3e5;
+  font-weight: bold;
+  color: #4a4a56;
+  font-size: 12px;
+}
+
+.pbBody { padding: 10px 8px; }
+.pbBody.flush { padding: 0; }
+
+.pbFooter {
+  padding: 5px 8px;
+  background: #f8f8f8;
+  border-top: 1px solid #e0e3e5;
+  font-size: 11px;
+  color: #666;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------------ *
+ * Buttons
+ * ------------------------------------------------------------------ */
+
+.btn {
+  display: inline-block;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 12px;
+  color: #333;
+  background: linear-gradient(180deg, #ffffff 0%, #e8e9e9 100%);
+  border: 1px solid #b5b5b5;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: linear-gradient(180deg, #ffffff 0%, #f4f4f4 100%); color: #005fb2; text-decoration: none; }
+.btn:active { background: #e0e0e0; }
+.btn[disabled] { opacity: .5; cursor: default; color: #888; }
+.btn[disabled]:hover { background: linear-gradient(180deg, #ffffff 0%, #e8e9e9 100%); color: #888; }
+
+.btnPrimary {
+  color: #fff;
+  background: linear-gradient(180deg, #3a8bd6 0%, #0b5cab 100%);
+  border-color: #0a4c8e;
+  font-weight: bold;
+}
+.btnPrimary:hover { color: #fff; background: linear-gradient(180deg, #4d99e0 0%, #0d68bd 100%); }
+.btnPrimary[disabled], .btnPrimary[disabled]:hover {
+  color: #eee;
+  background: linear-gradient(180deg, #9dbfdf 0%, #7fa6c9 100%);
+  border-color: #7fa6c9;
+}
+
+/* ------------------------------------------------------------------ *
+ * Detail (label / value) grid
+ * ------------------------------------------------------------------ */
+
+.detail { width: 100%; border-collapse: collapse; }
+.detail td { padding: 3px 6px; vertical-align: top; font-size: 12px; }
+.detail td.lbl {
+  width: 160px;
+  color: #4a4a56;
+  font-weight: bold;
+  text-align: right;
+  border-right: 1px solid #e0e3e5;
+}
+.detail td.val { padding-left: 10px; color: #333; word-break: break-word; }
+.detail tr + tr td { border-top: 1px solid #f0f0f0; }
+.detail .mono { font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+
+/* ------------------------------------------------------------------ *
+ * List tables
+ * ------------------------------------------------------------------ */
+
+.list { width: 100%; border-collapse: collapse; }
+
+.list th {
+  background: linear-gradient(180deg, #ffffff 0%, #f2f3f3 100%);
+  border-bottom: 2px solid #ccc;
+  border-top: 1px solid #e0e3e5;
+  padding: 4px 6px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: bold;
+  color: #333;
+  white-space: nowrap;
+}
+.list th.sortable { cursor: pointer; }
+.list th.sortable:hover { color: #005fb2; }
+.list th .arrow { color: #999; font-size: 9px; margin-left: 3px; }
+
+.list td {
+  padding: 4px 6px;
+  border-bottom: 1px solid #ededed;
+  vertical-align: top;
+  font-size: 12px;
+}
+.list tbody tr:nth-child(even) { background: #fafafa; }
+.list tbody tr:hover { background: #e3f3ff; }
+.list tbody tr.is-selected { background: #fffbe6; }
+/* Added through the app lately (see recentDays). */
+.list tbody tr.is-recent td { background: #eefaf0; }
+.list tbody tr.is-recent td:first-child { box-shadow: inset 3px 0 0 #2e844a; }
+.list tbody tr.is-recent.is-selected td { background: #fdf6dc; }
+.list td.actions { white-space: nowrap; width: 1%; }
+.list td.chk, .list th.chk { width: 22px; text-align: center; padding-left: 8px; }
+.list .muted { color: #888; }
+.list .mono { font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+
+.empty { padding: 22px 8px; text-align: center; color: #888; font-size: 12px; }
+
+/* Watched by an IntersectionObserver to reveal the next chunk of rows. */
+.sentinel { height: 1px; }
+
+/* ------------------------------------------------------------------ *
+ * Filter row
+ * ------------------------------------------------------------------ */
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  background: #f8f9fa;
+  border-bottom: 1px solid #e0e3e5;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #4a4a56;
+}
+.filters label { font-weight: bold; color: #4a4a56; }
+.filters select, .filters input[type="text"] {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 2px 4px;
+  border: 1px solid #b5b5b5;
+  border-radius: 2px;
+  background: #fff;
+  color: #333;
+}
+.filters input[type="text"] { min-width: 200px; }
+.filters .chk-label { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; cursor: pointer; }
+.filters .spacer { flex: 1; }
+
+/* ------------------------------------------------------------------ *
+ * Badges / status
+ * ------------------------------------------------------------------ */
+
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: bold;
+  border-radius: 9px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+.badge-wild   { color: #7a4d00; background: #fff4d6; border-color: #e8c56b; }
+.badge-repo   { color: #0a5c2e; background: #e3f7ea; border-color: #91d5aa; }
+.badge-orgonly{ color: #7d2b2b; background: #fdeaea; border-color: #f0b8b8; }
+.badge-managed{ color: #4a4a56; background: #eef0f2; border-color: #ccd2d8; }
+.badge-recent { color: #1e5e33; background: #dff3e4; border-color: #8fcf9f; }
+.badge-new    { color: #15497b; background: #e3f0fb; border-color: #9ec8ea; }
+
+/* ------------------------------------------------------------------ *
+ * Messages
+ * ------------------------------------------------------------------ */
+
+.msg {
+  padding: 8px 10px;
+  margin: 10px 0;
+  font-size: 12px;
+  border-radius: 3px;
+  border: 1px solid;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.msg-info    { color: #15497b; background: #eaf4fd; border-color: #b8d8f2; }
+.msg-warn    { color: #7a4d00; background: #fff8e5; border-color: #e8c56b; }
+.msg-error   { color: #7d2b2b; background: #fdeaea; border-color: #f0b8b8; }
+.msg-success { color: #0a5c2e; background: #e9f8ee; border-color: #a5dcb8; }
+.msg .close { margin-left: auto; cursor: pointer; color: inherit; opacity: .6; font-weight: bold; }
+.msg .close:hover { opacity: 1; }
+
+.spinner { display: inline-block; color: #666; font-size: 11px; font-style: italic; }
+
+/* ------------------------------------------------------------------ *
+ * XML preview
+ * ------------------------------------------------------------------ */
+
+.xml {
+  margin: 0;
+  padding: 10px 12px;
+  background: #fbfbfb;
+  border: 1px solid #e0e3e5;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #333;
+  overflow-x: auto;
+  max-height: 70vh;
+}
+
+.view[hidden] { display: none; }
+
+.dirty-flag {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: bold;
+  color: #7a4d00;
+  background: #fff4d6;
+  border: 1px solid #e8c56b;
+  border-radius: 3px;
+}
+.saved-flag {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 11px;
+  color: #0a5c2e;
+  background: #e9f8ee;
+  border: 1px solid #a5dcb8;
+  border-radius: 3px;
+}
+
+.badge-modified { color: #fff; background: #d9730d; border-color: #b85f08; }
+
+/* A filter group sitting inside a page-block header. */
+.filters.inline { background: none; border: 0; padding: 0; }
+
+/* ------------------------------------------------------------------ *
+ * Modal dialog
+ * ------------------------------------------------------------------ */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 30, 45, .45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 16px 16px;
+  z-index: 100;
+}
+.modal-backdrop[hidden] { display: none; }
+.modal {
+  background: #fff;
+  border: 1px solid #b5b5b5;
+  border-radius: 4px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .25);
+  width: 100%;
+  max-width: 620px;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+.modal-body { padding: 12px 14px; overflow: auto; font-size: 12px; line-height: 1.5; }
+.modal-body p { margin: 0 0 10px; }
+.modal-body label.field { display: block; font-weight: bold; color: #4a4a56; margin: 10px 0 4px; }
+.modal-body input[type="text"], .modal-body textarea {
+  width: 100%;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  border: 1px solid #b5b5b5;
+  border-radius: 2px;
+}
+.modal-body textarea { font-family: Consolas, "Courier New", monospace; min-height: 160px; resize: vertical; }
+.modal-body .choice { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0; cursor: pointer; }
+.modal-body .note { color: #7a4d00; background: #fff8e5; border: 1px solid #e8c56b; border-radius: 3px; padding: 6px 8px; margin: 8px 0; }
+.modal-body ul { margin: 4px 0 10px; padding-left: 18px; max-height: 180px; overflow: auto; }
+.modal-buttons { justify-content: flex-end; }

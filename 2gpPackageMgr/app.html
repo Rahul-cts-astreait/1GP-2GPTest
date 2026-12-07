@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Package Manager | 2GP</title>
+<link rel="icon" href="assets/cloud.svg">
+<link rel="stylesheet" href="assets/classic.css">
+</head>
+<body>
+
+<div class="gh">
+  <img src="assets/cloud.svg" alt="" width="34" height="24">
+  <span class="gh-title">2GP Package Manager</span>
+  <span class="gh-spacer"></span>
+  <span class="gh-user">
+    <strong id="userName">&nbsp;</strong>
+    <span id="userProfile"></span> &middot; <a href="/auth/logout">Log Out</a>
+  </span>
+</div>
+
+<div class="gh-org">
+  <span>Org: <b id="orgName">&hellip;</b></span>
+  <span>Org Id: <b id="orgId">&hellip;</b></span>
+  <span>Instance: <b id="instanceUrl">&hellip;</b></span>
+  <span>API: <b id="apiVersion">&hellip;</b></span>
+</div>
+
+<div class="tabbar">
+  <a class="tab is-active" data-view="package" href="#package">Latest Release</a>
+  <a class="tab" data-view="add" href="#add">Package Components<span id="addTabCount"></span></a>
+  <a class="tab" data-view="xml" href="#xml">Package Manifest</a>
+</div>
+
+<div class="page">
+
+  <div id="messages"></div>
+  <div id="baselineStatus" class="msg msg-info" hidden></div>
+
+  <!-- =============================== PACKAGE ========================= -->
+  <div class="view" id="view-package">
+
+    <div class="crumb">Setup &rsaquo; Create &rsaquo; Packages &rsaquo; <a href="#package">Package Detail</a></div>
+
+    <div class="pageTitle">
+      <div class="pageTitleIcon">2GP</div>
+      <div class="ptBody">
+        <h1>Package</h1>
+        <h2 id="packageName">&hellip;</h2>
+      </div>
+      <div class="ptHelp"><span id="saveState" class="saved-flag">Loaded</span></div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Package Detail</h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnReload">Reload package.xml</button>
+        </div>
+      </div>
+      <div class="pbBody">
+        <table class="detail">
+          <tr><td class="lbl">Compare Against</td>
+              <td class="val" colspan="3">
+                <select id="packageSource" title="What counts as already packaged">
+                  <option value="1gp">1GP &mdash; latest 1GP package in the source org</option>
+                  <option value="2gp">2GP &mdash; latest 2GP package version (Dev Hub)</option>
+                </select>
+                <button class="btn" id="btnRetrieveBaseline" title="Retrieve the package again instead of using the cached copy">Retrieve Package</button>
+              </td></tr>
+          <tr><td class="lbl">Package</td>
+              <td class="val" colspan="3"><span id="dBaseline">&hellip;</span>
+                <div class="muted" id="dBaselineNote" style="font-size:11px"></div></td></tr>
+          <tr><td class="lbl">Package Type</td><td class="val" id="dPackageType">&hellip;</td>
+              <td class="lbl">Namespace Prefix</td><td class="val" id="dNamespace">&hellip;</td></tr>
+          <tr><td class="lbl">Org Components Listed</td><td class="val" id="dNamespaces">&hellip;</td>
+              <td class="lbl">API Version</td><td class="val" id="dApiVersion">&hellip;</td></tr>
+          <tr><td class="lbl">Project</td><td class="val" id="dPackageName">&hellip;</td>
+              <td class="lbl">In package.xml Only</td><td class="val" id="dManifestOnly">&hellip;</td></tr>
+          <tr><td class="lbl">Repo Folder</td><td class="val mono" id="dRepoRoot">&hellip;</td>
+              <td class="lbl">Package Directories</td><td class="val mono" id="dPackageDirs">&hellip;</td></tr>
+          <tr><td class="lbl">Manifest File</td><td class="val mono" id="dManifest">&hellip;</td>
+              <td class="lbl">Config</td><td class="val mono" id="dConfigFile">&hellip;</td></tr>
+          <tr><td class="lbl">Release Components</td><td class="val" id="dComponentCount">&hellip;</td>
+              <td class="lbl">Package Component Types</td><td class="val" id="dTypeCount">&hellip;</td></tr>
+          <tr><td class="lbl">Source Org</td><td class="val" id="dSourceOrg">&hellip;</td>
+              <td class="lbl">package.xml Last Saved</td><td class="val" id="dLastSaved">&mdash;</td></tr>
+          <tr><td class="lbl">Org Listing</td><td class="val" id="dOrgListing">&hellip;</td>
+              <td class="lbl">Local Source</td><td class="val" id="dLocalSource">&hellip;</td></tr>
+          <tr><td class="lbl">New, Not Yet Added</td><td class="val" id="dUnpackaged">&hellip;</td>
+              <td class="lbl">Types with New</td><td class="val" id="dTypesUnpackaged">&hellip;</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Recently Added <span class="count" id="recentCount"></span></h3>
+      </div>
+      <div class="filters">
+        <label for="rSearch">Find:</label>
+        <input type="text" id="rSearch" placeholder="Component name contains…">
+        <span class="muted" style="font-size:11px">Components added through this app. <b>Remove</b> takes one out of package.xml and the local source.</span>
+      </div>
+      <div class="pbBody flush">
+        <table class="list" id="recentTable" hidden>
+          <thead>
+            <tr>
+              <th>Component Name</th>
+              <th>Type</th>
+              <th>Added</th>
+              <th>Added By</th>
+              <th>Status</th>
+              <th style="width:1%">Action</th>
+            </tr>
+          </thead>
+          <tbody id="recentBody"></tbody>
+        </table>
+        <div class="empty" id="recentEmpty">Loading…</div>
+      </div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Release Components <span class="count" id="componentCount"></span></h3>
+      </div>
+
+      <div class="filters">
+        <label for="fType">Component Type:</label>
+        <select id="fType"><option value="">-- All Types --</option></select>
+        <label for="fSearch">Find:</label>
+        <input type="text" id="fSearch" placeholder="Component name contains…">
+        <label class="chk-label" title="In the package but no longer in the source org"><input type="checkbox" id="fNotInOrg"> Not in org only</label>
+        <span class="spacer"></span>
+        <button class="btn" id="btnClearFilters">Clear</button>
+      </div>
+
+      <div class="pbBody flush">
+        <table class="list" id="pkgTable">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="label">Component Name</th>
+              <th class="sortable" data-sort="type">Type</th>
+              <th class="sortable" data-sort="parentLabel">Parent Object</th>
+              <th class="sortable" data-sort="inOrg">In Org</th>
+              <th class="sortable" data-sort="inManifest">In package.xml</th>
+            </tr>
+          </thead>
+          <tbody id="pkgBody"></tbody>
+        </table>
+        <div class="empty" id="pkgEmpty" hidden>No components match the current filter.</div>
+        <div id="pkgSentinel" class="sentinel"></div>
+      </div>
+
+      <div class="pbFooter">
+        <span id="pkgFooterCount"></span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn" id="btnPkgMore" hidden>Show 50 more</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =============================== ADD ============================= -->
+  <div class="view" id="view-add" hidden>
+
+    <div class="crumb">Setup &rsaquo; Create &rsaquo; Packages &rsaquo; <a href="#package" data-view-link="package">Package Detail</a> &rsaquo; Package Components</div>
+
+    <div class="pageTitle">
+      <div class="pageTitleIcon">+</div>
+      <div class="ptBody">
+        <h1>Package Components</h1>
+        <h2 id="addPackageName">&hellip;</h2>
+      </div>
+    </div>
+
+    <div class="msg msg-info">
+      <span>Lists every component <b>in the package</b> (the Latest Release list) or <b>in package.xml</b>, plus
+      <b>New</b> components in the org (not in a released version) &mdash; only the org's own namespace and
+      un-namespaced components. Components in package.xml have <b>Remove</b>; the rest have <b>Add</b>.
+      Use them on a row, or tick several and use the buttons. Every change is saved to
+      <b>package.xml</b> straight away and synced to the local source: added components are retrieved into
+      <code>force-app</code>, removed ones moved out of it (into <code>2gpPackageMgr/backups/</code>).
+      Recently added components are <span class="badge badge-recent">highlighted</span>.</span>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Step 1. Select the type of component</h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnCancelAdd">Cancel</button>
+          <button class="btn" id="btnRemoveFromPackage" disabled>Remove From package.xml</button>
+          <button class="btn btnPrimary" id="btnAddToPackage" disabled>Add To package.xml</button>
+        </div>
+      </div>
+
+      <div class="filters">
+        <label for="aType">Component Type:</label>
+        <select id="aType">
+          <option value="__ALL__">-- All Types --</option>
+        </select>
+        <label for="aSearch">Find:</label>
+        <input type="text" id="aSearch" placeholder="Component name contains…">
+        <label class="chk-label"><input type="checkbox" id="aNewOnly"> New only (not in a released version)</label>
+        <span class="spacer"></span>
+        <button class="btn" id="btnRefreshOrg" title="Discard the cached org listing and read it again">Refresh from Org</button>
+        <span id="aStatus" class="spinner"></span>
+      </div>
+
+      <div class="pbBody flush">
+        <table class="list" id="orgTable">
+          <thead>
+            <tr>
+              <th class="chk"><input type="checkbox" id="orgSelectAll" title="Select all"></th>
+              <th class="sortable" data-sort="label">Component Name</th>
+              <th class="sortable" data-sort="type">Type</th>
+              <th class="sortable" data-sort="parentLabel">Parent Object</th>
+              <th class="sortable" data-sort="inRepo">In Repo</th>
+              <th class="sortable" data-sort="manageableState">Org State</th>
+              <th class="sortable" data-sort="lastModifiedByName">Last Modified By</th>
+              <th class="sortable" data-sort="lastModifiedDate">Last Modified</th>
+              <th>Status</th>
+              <th style="width:1%">Action</th>
+            </tr>
+          </thead>
+          <tbody id="orgBody"></tbody>
+        </table>
+        <div class="empty" id="orgEmpty">Loading…</div>
+        <div id="orgSentinel" class="sentinel"></div>
+      </div>
+
+      <div class="pbFooter">
+        <span id="orgFooterCount"></span>
+        <button class="btn" id="btnOrgMore" hidden style="margin-left:10px">Show 50 more</button>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn" id="btnCancelAdd2">Cancel</button>
+        <button class="btn" id="btnRemoveFromPackage2" disabled>Remove From package.xml</button>
+        <button class="btn btnPrimary" id="btnAddToPackage2" disabled>Add To package.xml</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =============================== XML ============================= -->
+  <div class="view" id="view-xml" hidden>
+
+    <div class="crumb">Setup &rsaquo; Create &rsaquo; Packages &rsaquo; <a href="#package" data-view-link="package">Package Detail</a> &rsaquo; Manifest</div>
+
+    <div class="pageTitle">
+      <div class="pageTitleIcon">&lt;/&gt;</div>
+      <div class="ptBody">
+        <h1>Manifest</h1>
+        <h2 id="xmlFileName">manifest/package.xml</h2>
+      </div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Pending package.xml</h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnCopyXml">Copy to Clipboard</button>
+          <button class="btn" id="btnDownloadXml">Download</button>
+          <button class="btn btnPrimary" id="btnSaveXml" disabled>Save package.xml</button>
+        </div>
+      </div>
+      <div class="pbBody flush">
+        <pre class="xml" id="xmlPreview">&hellip;</pre>
+      </div>
+      <div class="pbFooter">
+        <span id="xmlFooter"></span>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<script src="assets/session.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+backups/
+server.log
+config.json
+auth-config.json
+.cache/
+retrieve-tmp/

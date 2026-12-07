@@ -1,0 +1,752 @@
+<title>2GP Package Manager — User Guide</title>
+
+<style>
+  :root {
+    --paper:      #f6f8fa;
+    --card:       #ffffff;
+    --ink:        #101d2b;
+    --ink-soft:   #46586b;
+    --ink-faint:  #6d7f91;
+    --rule:       #dde4ec;
+    --rule-soft:  #eaeff4;
+    --accent:     #0d5aa7;
+    --accent-bg:  #e8f1fa;
+    --ship:       #16704a;
+    --ship-bg:    #e4f3ea;
+    --hold:       #8a5a10;
+    --hold-bg:    #fbf1dd;
+    --out:        #9c3b36;
+    --out-bg:     #fbeae9;
+    --code-bg:    #f0f4f8;
+
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --sans:  "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    --mono:  Consolas, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:     #0d151e;
+      --card:      #141f2b;
+      --ink:       #e6edf4;
+      --ink-soft:  #a8b8c8;
+      --ink-faint: #7d8fa1;
+      --rule:      #24354a;
+      --rule-soft: #1b2937;
+      --accent:    #6cb0ee;
+      --accent-bg: #14283c;
+      --ship:      #6ec89a;
+      --ship-bg:   #123024;
+      --hold:      #e0b062;
+      --hold-bg:   #33260f;
+      --out:       #ee9b96;
+      --out-bg:    #351c1b;
+      --code-bg:   #101b26;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper:     #0d151e;
+    --card:      #141f2b;
+    --ink:       #e6edf4;
+    --ink-soft:  #a8b8c8;
+    --ink-faint: #7d8fa1;
+    --rule:      #24354a;
+    --rule-soft: #1b2937;
+    --accent:    #6cb0ee;
+    --accent-bg: #14283c;
+    --ship:      #6ec89a;
+    --ship-bg:   #123024;
+    --hold:      #e0b062;
+    --hold-bg:   #33260f;
+    --out:       #ee9b96;
+    --out-bg:    #351c1b;
+    --code-bg:   #101b26;
+  }
+
+  :root[data-theme="light"] {
+    --paper:     #f6f8fa;
+    --card:      #ffffff;
+    --ink:       #101d2b;
+    --ink-soft:  #46586b;
+    --ink-faint: #6d7f91;
+    --rule:      #dde4ec;
+    --rule-soft: #eaeff4;
+    --accent:    #0d5aa7;
+    --accent-bg: #e8f1fa;
+    --ship:      #16704a;
+    --ship-bg:   #e4f3ea;
+    --hold:      #8a5a10;
+    --hold-bg:   #fbf1dd;
+    --out:       #9c3b36;
+    --out-bg:    #fbeae9;
+    --code-bg:   #f0f4f8;
+  }
+
+  body {
+    margin: 0;
+    padding: 0 20px 96px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 780px; margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+
+  header.mast {
+    padding: 56px 0 28px;
+    border-bottom: 3px solid var(--ink);
+    margin-bottom: 44px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 14px;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-size: clamp(34px, 6vw, 50px);
+    line-height: 1.08;
+    margin: 0 0 16px;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+  .standfirst {
+    font-size: 19px;
+    line-height: 1.55;
+    color: var(--ink-soft);
+    margin: 0 0 22px;
+    max-width: 62ch;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    font-size: 13px;
+    color: var(--ink-faint);
+    font-family: var(--mono);
+  }
+
+  /* ---------- sections ---------- */
+
+  section { margin-bottom: 52px; }
+
+  h2 {
+    font-family: var(--serif);
+    font-size: 27px;
+    line-height: 1.2;
+    margin: 0 0 6px;
+    letter-spacing: -.01em;
+    text-wrap: balance;
+  }
+  h2 + .dek {
+    color: var(--ink-faint);
+    font-size: 14px;
+    margin: 0 0 22px;
+  }
+  h3 {
+    font-family: var(--sans);
+    font-size: 15px;
+    font-weight: 650;
+    margin: 30px 0 8px;
+    letter-spacing: .005em;
+  }
+  p { margin: 0 0 16px; max-width: 68ch; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; max-width: 66ch; }
+  li { margin-bottom: 7px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  strong { font-weight: 650; }
+
+  code {
+    font-family: var(--mono);
+    font-size: .875em;
+    background: var(--code-bg);
+    border: 1px solid var(--rule-soft);
+    border-radius: 3px;
+    padding: 1px 5px;
+  }
+
+  pre {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.6;
+    background: var(--code-bg);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 0 0 18px;
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+
+  /* ---------- the two-sided model ---------- */
+
+  .duo {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 0 0 22px;
+  }
+  @media (max-width: 620px) { .duo { grid-template-columns: 1fr; } }
+
+  .duo-card {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    padding: 16px 18px;
+  }
+  .duo-card h4 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .duo-card .what {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 10px;
+  }
+  .duo-card p { font-size: 14.5px; color: var(--ink-soft); margin: 0; }
+
+  /* ---------- callouts ---------- */
+
+  .note {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 14px 18px;
+    margin: 0 0 20px;
+    font-size: 15px;
+  }
+  .note p:last-child { margin-bottom: 0; }
+  .note.warn { border-left-color: var(--hold); }
+  .note-label {
+    display: block;
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    font-weight: 650;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  .note.warn .note-label { color: var(--hold); }
+
+  /* ---------- steps ---------- */
+
+  ol.steps { list-style: none; padding: 0; margin: 0; max-width: none; counter-reset: step; }
+  ol.steps > li {
+    counter-increment: step;
+    position: relative;
+    padding: 0 0 26px 46px;
+    margin: 0;
+    border-left: 1px solid var(--rule);
+  }
+  ol.steps > li:last-child { border-left-color: transparent; padding-bottom: 0; }
+  ol.steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: -14px;
+    top: -2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  ol.steps h3 { margin: 0 0 5px; font-size: 16px; }
+  ol.steps p { margin-bottom: 10px; }
+
+  /* ---------- scope ---------- */
+
+  .scope { display: flex; flex-direction: column; gap: 10px; margin-bottom: 26px; }
+  .scope-item {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 16px;
+    align-items: baseline;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    padding: 13px 16px;
+  }
+  @media (max-width: 620px) {
+    .scope-item { grid-template-columns: 1fr; gap: 6px; }
+  }
+  .chip {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 11px;
+    justify-self: start;
+    white-space: nowrap;
+  }
+  .chip.in   { color: var(--ship); background: var(--ship-bg); }
+  .chip.out  { color: var(--out);  background: var(--out-bg); }
+  .chip.hold { color: var(--hold); background: var(--hold-bg); }
+  .scope-item div:last-child { font-size: 15px; }
+  .scope-item .why { display: block; color: var(--ink-faint); font-size: 13.5px; margin-top: 3px; }
+
+  /* ---------- tables ---------- */
+
+  .tablewrap { overflow-x: auto; margin: 0 0 20px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td {
+    text-align: left;
+    padding: 9px 14px 9px 0;
+    border-bottom: 1px solid var(--rule-soft);
+    vertical-align: top;
+  }
+  th {
+    font-size: 11.5px;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    font-weight: 650;
+    border-bottom: 1px solid var(--rule);
+    white-space: nowrap;
+  }
+  td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  footer {
+    margin-top: 60px;
+    padding-top: 22px;
+    border-top: 1px solid var(--rule);
+    font-size: 13px;
+    color: var(--ink-faint);
+  }
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+  <div class="eyebrow">AgCRM · Internal Tool</div>
+  <h1>2GP Package Manager</h1>
+  <p class="standfirst">
+    A local web app that decides what goes into <code>manifest/package.xml</code>. It reads your
+    packaging org live, compares it against your local source, and lets you move components into
+    the manifest without hand-editing XML.
+  </p>
+  <div class="meta">
+    <span>Runs at localhost:1717</span>
+    <span>Works against any local repo</span>
+    <span>Updated 1 Aug 2026</span>
+  </div>
+</header>
+
+<section>
+  <h2>What it does</h2>
+  <p class="dek">One idea, two lists</p>
+
+  <p>
+    The app holds two views of the same universe of components, and they are exact opposites of
+    each other. Everything else follows from that.
+  </p>
+
+  <div class="duo">
+    <div class="duo-card">
+      <h4>Package Components</h4>
+      <span class="what">in the repo</span>
+      <p>What is already packaged. Read-only — a picture of the current state of your source tree.</p>
+    </div>
+    <div class="duo-card">
+      <h4>Org Components</h4>
+      <span class="what">in the org, not in the repo</span>
+      <p>What can still be packaged. This is where you add and remove components.</p>
+    </div>
+  </div>
+
+  <p>
+    A third tab, <strong>package.xml</strong>, previews exactly what will be written and is the only
+    place that saves. Between them sits a <strong>Manifest Composition</strong> panel showing,
+    per metadata type, how many components live in the repo, how many in the org, how many exist
+    only in the org, and whether that type will be written as a full member list or a
+    <code>*</code> wildcard.
+  </p>
+
+  <h3>Where the numbers come from</h3>
+  <p>Sizes below are the AgCRM repo and packaging org, to give a sense of scale.</p>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Source</th><th>How it is read</th><th class="num">Example size</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Your org</td>
+          <td>Metadata API, live, every component type</td>
+          <td class="num">13,877 across 236 types</td>
+        </tr>
+        <tr>
+          <td>Your repo</td>
+          <td><code>force-app</code> scanned on disk</td>
+          <td class="num">10,498 across 34 types</td>
+        </tr>
+        <tr>
+          <td>The manifest</td>
+          <td><code>manifest/package.xml</code> parsed</td>
+          <td class="num">22 types</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note warn">
+    <span class="note-label">Read this before you trust a comparison</span>
+    <p>
+      The app fetches the org's <strong>component inventory — names only</strong>, never the metadata
+      itself. It compares names against files on disk. It cannot tell you that a local file is
+      out of date, only whether something exists on each side.
+    </p>
+  </div>
+</section>
+
+<section>
+  <h2>Starting it</h2>
+  <p class="dek">No install, no dependencies</p>
+
+  <pre><code>cd c:\Development\agcrm\2gpPackageMgr
+node server.js</code></pre>
+
+  <p>
+    Or double-click <code>start.cmd</code>, which does the same and opens your browser. Then go to
+    <strong>http://localhost:1717</strong>. Stop it with <kbd>Ctrl+C</kbd>.
+  </p>
+
+  <p>What it needs:</p>
+  <ul>
+    <li><strong>Node.js 18 or newer.</strong> Nothing to install — the server uses only Node's built-in modules. There is no <code>package.json</code> and no <code>node_modules</code>.</li>
+    <li><strong>Port 1717 free.</strong> This is the callback address registered for the login, which is why no setup is needed. <code>sf org login web</code> also uses 1717 briefly, so don't run both at once.</li>
+    <li><strong>A repo to point at.</strong> By default that's the folder the app sits in — see below to change it.</li>
+  </ul>
+
+  <p>
+    The Salesforce CLI is <em>not</em> required. The app talks to Salesforce itself.
+  </p>
+</section>
+
+<section>
+  <h2>Pointing it at your repo</h2>
+  <p class="dek">Everyone's checkout lives somewhere different</p>
+
+  <p>
+    Out of the box the app manages <strong>the folder it sits in</strong> — so if
+    <code>2gpPackageMgr</code> is inside your repo, there is nothing to set up. To manage a repo
+    somewhere else, copy <code>config.example.json</code> to <code>config.json</code> and set the
+    path:
+  </p>
+
+  <pre><code>{
+  "repoRoot": "C:/Users/jsmith/source/agcrm",
+  "manifest": "manifest/package.xml"
+}</code></pre>
+
+  <p>
+    Forward slashes are easiest on Windows. If you prefer backslashes they must be doubled —
+    <code>"C:\\Users\\jsmith\\source\\agcrm"</code>. A relative path is measured from the
+    <code>2gpPackageMgr</code> folder.
+  </p>
+
+  <p>
+    <code>config.json</code> is ignored by git, so your path stays yours and nobody else's checkout
+    is disturbed. The same file also holds the login and access settings.
+  </p>
+
+  <h3>Just this once</h3>
+  <p>To run against a different repo without editing anything:</p>
+  <pre><code>node server.js --repo "D:/work/other-repo"</code></pre>
+
+  <p>
+    Settings are applied in order, each beating the one before: built-in defaults, then
+    <code>config.json</code>, then environment variables (<code>PKGMGR_REPO</code>,
+    <code>PKGMGR_MANIFEST</code>, <code>PORT</code>), then anything on the command line.
+  </p>
+
+  <h3>Knowing which repo you're editing</h3>
+  <p>
+    The startup banner prints the resolved folder and which config file it used, and the same two
+    values appear as <strong>Repo Folder</strong> and <strong>Config</strong> in the Package Detail
+    panel. If you run more than one checkout, check there before saving.
+  </p>
+
+  <div class="note warn">
+    <span class="note-label">If the path is wrong</span>
+    <p>
+      A folder that doesn't exist stops the server immediately, naming the setting that pointed at
+      it. A folder that exists but has no <code>sfdx-project.json</code> only warns — it will carry
+      on and assume <code>force-app</code>, which is usually a sign you've aimed one level too high
+      or too low.
+    </p>
+  </div>
+</section>
+
+<section>
+  <h2>Logging in</h2>
+  <p class="dek">Straight to Salesforce, then an access check</p>
+
+  <p>
+    Opening the app sends you directly to the real Salesforce login page. There is no imitation
+    login screen — you authenticate on Salesforce's own page, so My&nbsp;Domain, single sign-on and
+    multi-factor authentication all behave exactly as they normally do. The app never sees your
+    password. If you already have a Salesforce session, you go straight through.
+  </p>
+
+  <h3>Who is allowed in</h3>
+  <p>You need both:</p>
+  <ul>
+    <li>a <strong>Salesforce</strong> user licence, and</li>
+    <li>the <strong>System Administrator</strong> profile.</li>
+  </ul>
+  <p>
+    Anything else lands on an Insufficient Privileges page naming which check failed. Other profiles
+    can be allowed by adding them to <code>allowedProfiles</code> in <code>auth-config.json</code>.
+  </p>
+
+  <h3>Switching org, or logging out</h3>
+  <p>
+    <strong>Log Out</strong> (top right) revokes the token and takes you to a small environment
+    chooser at <code>/login</code> — Production, Sandbox, or a custom My&nbsp;Domain host. You also
+    land there if a login fails. Your choice is remembered for next time.
+  </p>
+</section>
+
+<section>
+  <h2>How to use it</h2>
+  <p class="dek">A normal session, start to finish</p>
+
+  <ol class="steps">
+    <li>
+      <h3>Let it load</h3>
+      <p>
+        The manifest and your local source read instantly, so the page is usable straight away.
+        The org listing runs in the background and takes roughly ten seconds — the
+        <strong>Org Listing</strong> row in Package Detail tells you when it lands. Wildcard
+        decisions only settle once it does.
+      </p>
+    </li>
+
+    <li>
+      <h3>Look at what's already packaged</h3>
+      <p>
+        <strong>Package Components</strong> lists every component the repo holds. Filter by type
+        or search by name; the list loads fifty rows at a time as you scroll. Nothing here is
+        editable — it is a report, not a form.
+      </p>
+    </li>
+
+    <li>
+      <h3>Find what's missing</h3>
+      <p>
+        Go to <strong>Org Components</strong>. It opens on <em>All Types</em> and shows only
+        components that exist in the org but not in your repo. Search across everything, or narrow
+        to one type. Tick <strong>New only</strong> to see just what has appeared since the last
+        package release — usually the shortest and most useful list.
+      </p>
+      <p>
+        Components belonging to someone else's managed package are greyed out. They can never be
+        packaged.
+      </p>
+    </li>
+
+    <li>
+      <h3>Add or remove</h3>
+      <p>
+        Tick what you want and press <strong>Add To Package</strong>. A selection can span many
+        types at once. To take something out, select it and press <strong>Remove From Package</strong>
+        — the buttons show the count, so you can see what each will do before you press it.
+      </p>
+    </li>
+
+    <li>
+      <h3>Check the composition</h3>
+      <p>
+        Back on Package Components, the <strong>Manifest Composition</strong> panel shows what each
+        type will be written as and why. A type becomes <code>*</code> only when the org holds
+        nothing of that type your repo lacks — in that state the wildcard and the full list mean the
+        same thing. Everything else is written out in full.
+      </p>
+    </li>
+
+    <li>
+      <h3>Review and save</h3>
+      <p>
+        The <strong>package.xml</strong> tab shows the exact file that will be written, with copy and
+        download buttons. <strong>Save package.xml</strong> lives here and nowhere else. Nothing
+        touches disk until you press it, and the previous version is copied to
+        <code>2gpPackageMgr/backups/</code> first.
+      </p>
+    </li>
+
+    <li>
+      <h3>Retrieve the source</h3>
+      <p>
+        Adding a component to the manifest does not bring its files down. Once saved, run:
+      </p>
+      <pre><code>sf project retrieve start --manifest manifest/package.xml</code></pre>
+      <p>
+        Then use <strong>Reload Manifest</strong> in the app to rescan.
+      </p>
+    </li>
+  </ol>
+
+  <div class="note">
+    <span class="note-label">Refreshing</span>
+    <p>
+      Org data is cached after the first read. If the org changes, or you retrieve new source while
+      the app is open, use <strong>Refresh from Org</strong> or <strong>Reload Manifest</strong> —
+      neither happens on its own.
+    </p>
+  </div>
+</section>
+
+<section>
+  <h2>In scope</h2>
+  <p class="dek">What the app is responsible for</p>
+
+  <div class="scope">
+    <div class="scope-item">
+      <span class="chip in">Does</span>
+      <div>Edits <code>manifest/package.xml</code>
+        <span class="why">Reads it, resolves it against your source, writes it back sorted, keeps a timestamped backup of every previous version.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip in">Does</span>
+      <div>Reads the org's component inventory live
+        <span class="why">Every metadata type, via the Metadata API, using your own login.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip in">Does</span>
+      <div>Compares org against local source
+        <span class="why">Tells you what exists in one place and not the other, per component.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip in">Does</span>
+      <div>Decides wildcard versus explicit list
+        <span class="why">Per type, with the reason shown, and an override if you want everything written out.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip in">Does</span>
+      <div>Gates access by licence and profile
+        <span class="why">Salesforce licence plus System Administrator, checked after login.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Out of scope</h2>
+  <p class="dek">Deliberately not the app's job</p>
+
+  <div class="scope">
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Retrieve or deploy metadata
+        <span class="why">It edits the manifest only. Retrieving and deploying stay with the Salesforce CLI.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Create package versions
+        <span class="why">No <code>sf package version create</code>. It prepares the manifest that a build consumes.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Know anything about git
+        <span class="why">It compares against the working tree on disk. Untracked files count as present; uncommitted deletions count as absent.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Compare file contents
+        <span class="why">Names only. It will never tell you a local class is stale or has drifted from the org.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Edit <code>sfdx-project.json</code>
+        <span class="why">Package directories, versions and dependencies are untouched.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip out">Doesn't</span>
+      <div>Manage more than one manifest
+        <span class="why">Fixed to <code>manifest/package.xml</code>.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Parked</h2>
+  <p class="dek">Known, understood, not yet dealt with</p>
+
+  <div class="scope">
+    <div class="scope-item">
+      <span class="chip hold">Untested</span>
+      <div>The login round trip has not been exercised end to end
+        <span class="why">Everything either side of it is verified, but the final step — Salesforce handing the app your authorisation code — needs a real browser login to confirm. If it fails you will see the reason on the login screen, not a blank page.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip hold">Watch</span>
+      <div>Four types hold more in the repo than the org
+        <span class="why">Flow and FlowDefinition (489 vs 412), LightningComponentBundle (155 vs 152), WorkflowRule (125 vs 121). Their explicit lists will name components the org does not have — harmless for a source-based package build, but a retrieve against that org would error.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip hold">Cosmetic</span>
+      <div>The first save reorders the existing file
+        <span class="why">Output is sorted alphabetically; the current file very nearly is. Expect a handful of reordering-only lines in that first diff, then clean diffs after.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip hold">By design</span>
+      <div>Logging out happens when the server restarts
+        <span class="why">Sessions live in memory only. Restarting <code>server.js</code> signs everyone out.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip hold">By design</span>
+      <div>Child components are not offered separately
+        <span class="why">List views, field sets, compact layouts and web links travel with their object. The app will not add them as standalone types unless you deliberately do so.</span>
+      </div>
+    </div>
+    <div class="scope-item">
+      <span class="chip hold">Housekeeping</span>
+      <div>The tool is not committed to git
+        <span class="why"><code>2gpPackageMgr/</code> is untracked, and <code>manifest/package.xml</code> is currently unchanged.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Developer notes, OAuth configuration and the wildcard rules in detail are in
+  <code>2gpPackageMgr/README.md</code>.
+</footer>
+
+</div>

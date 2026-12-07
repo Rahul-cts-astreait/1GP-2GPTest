@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log In | 2GP Package Manager</title>
+<link rel="icon" href="assets/cloud.svg">
+<link rel="stylesheet" href="assets/login.css">
+</head>
+<body>
+
+<div class="login-wrap">
+
+  <div class="brand">
+    <img src="assets/cloud.svg" alt="" width="60" height="42">
+    <div class="brand-sub">2GP Package Manager</div>
+  </div>
+
+  <div class="login-box">
+    <div class="login-box-head">Log In to Salesforce</div>
+
+    <div class="login-box-body">
+
+      <div id="error" class="alert alert-error" hidden></div>
+      <div id="notice" class="alert alert-info" hidden></div>
+
+      <label class="fld-label" for="env">Environment</label>
+      <div class="seg" id="env" role="radiogroup" aria-label="Environment">
+        <button type="button" class="seg-btn is-active" data-env="production" role="radio" aria-checked="true">Production</button>
+        <button type="button" class="seg-btn" data-env="sandbox" role="radio" aria-checked="false">Sandbox</button>
+        <button type="button" class="seg-btn" data-env="custom" role="radio" aria-checked="false">Custom Domain</button>
+      </div>
+
+      <div id="hostRow" class="host-row">
+        <span class="host-label">Signing in at</span>
+        <span class="host-value" id="hostValue">login.salesforce.com</span>
+      </div>
+
+      <div id="domainRow" class="fld" hidden>
+        <label class="fld-label" for="domain">Custom Domain</label>
+        <div class="domain-input">
+          <span class="domain-prefix">https://</span>
+          <input type="text" id="domain" placeholder="mycompany.my.salesforce.com" autocomplete="url" spellcheck="false">
+        </div>
+        <div class="fld-help">Use your My&nbsp;Domain host so your org's single sign-on provider handles the login.</div>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" id="remember" checked>
+        <span>Remember my environment</span>
+      </label>
+
+      <button type="button" id="loginBtn" class="btn-login">Log In with Salesforce</button>
+
+      <p class="sso-note">
+        Opening this tool normally takes you straight to the Salesforce login page. This screen
+        appears when you log out, when a login fails, or when you need to sign in to a different
+        environment. Authentication always happens on Salesforce &mdash; this tool never sees your
+        password, only an OAuth access token for the session.
+      </p>
+
+      <div class="access-note">
+        <strong>Access requirements</strong>
+        <span id="accessReq">A Salesforce user licence and the System Administrator profile.</span>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="login-footer">
+    <span id="footRepo">Local tool &middot; runs against your repo working copy</span>
+    <span class="sep">|</span>
+    <span>&copy; 2026 &mdash; not affiliated with Salesforce, Inc.</span>
+  </div>
+
+</div>
+
+<script src="assets/login.js"></script>
+</body>
+</html>

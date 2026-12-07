@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insufficient Privileges | 2GP Package Manager</title>
+<link rel="icon" href="assets/cloud.svg">
+<link rel="stylesheet" href="assets/classic.css">
+</head>
+<body>
+
+<div class="gh">
+  <img src="assets/cloud.svg" alt="" width="34" height="24">
+  <span class="gh-title">2GP Package Manager</span>
+  <span class="gh-spacer"></span>
+  <span class="gh-user">
+    <strong id="userName">&nbsp;</strong>
+    <a href="/auth/logout">Log Out</a>
+  </span>
+</div>
+
+<div class="page" style="max-width:820px;margin:0 auto;">
+
+  <div class="pageTitle" style="margin-top:14px">
+    <div class="pageTitleIcon" style="background:#c23934">!</div>
+    <div class="ptBody">
+      <h1>Error</h1>
+      <h2>Insufficient Privileges</h2>
+    </div>
+  </div>
+
+  <div class="msg msg-error">
+    <span>You signed in successfully, but your user does not meet the access requirements for the
+    2GP Package Manager. Contact your Salesforce administrator if you believe this is wrong.</span>
+  </div>
+
+  <div class="pb">
+    <div class="pbHeader"><h3 class="pbTitle">Your Access</h3></div>
+    <div class="pbBody">
+      <table class="detail">
+        <tr><td class="lbl">User</td><td class="val" id="dUser">&hellip;</td></tr>
+        <tr><td class="lbl">Username</td><td class="val mono" id="dUsername">&hellip;</td></tr>
+        <tr><td class="lbl">Organization Id</td><td class="val mono" id="dOrgId">&hellip;</td></tr>
+        <tr><td class="lbl">User Licence</td><td class="val" id="dLicense">&hellip;</td></tr>
+        <tr><td class="lbl">Profile</td><td class="val" id="dProfile">&hellip;</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="pb">
+    <div class="pbHeader"><h3 class="pbTitle">Requirements</h3></div>
+    <div class="pbBody">
+      <table class="detail">
+        <tr><td class="lbl">User Licence</td><td class="val" id="rLicense">&hellip;</td></tr>
+        <tr><td class="lbl">Profile</td><td class="val" id="rProfile">&hellip;</td></tr>
+      </table>
+      <p style="font-size:11px;color:#666;margin:12px 0 0">
+        Profiles other than <b>System Administrator</b> can be permitted by adding them to
+        <span class="mono">allowedProfiles</span> in <span class="mono">2gpPackageMgr/auth-config.json</span>.
+      </p>
+    </div>
+  </div>
+
+  <p><a class="btn" href="/auth/logout">Log Out and Try Another User</a></p>
+
+</div>
+
+<script src="assets/session.js"></script>
+<script>
+(async function () {
+  if (!PkgMgrSession.require()) return;
+  PkgMgrSession.wireLogoutLinks();
+  const $ = (id) => document.getElementById(id);
+  const yes = (v) => `<span class="badge badge-repo">${v}</span>`;
+  const no = (v) => `<span class="badge badge-orgonly">${v || 'none'}</span>`;
+
+  try {
+    const res = await fetch('/api/session', { headers: PkgMgrSession.headers() });
+    const { data } = await res.json();
+    if (!data.authenticated) { PkgMgrSession.expired(); return; }
+    if (data.authorized) { window.location.href = '/app'; return; }
+
+    $('userName').textContent = data.displayName || data.username || '';
+    $('dUser').textContent = data.displayName || '—';
+    $('dUsername').textContent = data.username || '—';
+    $('dOrgId').textContent = data.orgId || '—';
+    $('dLicense').innerHTML = data.hasLicense ? yes(data.userLicense) : no(data.userLicense);
+    $('dProfile').innerHTML = data.isAdmin ? yes(data.profileName) : no(data.profileName);
+    $('rLicense').textContent = data.requiredLicense;
+    $('rProfile').textContent = (data.requiredProfiles || []).join(' or ');
+  } catch (e) {
+    window.location.href = '/';
+  }
+})();
+</script>
+
+</body>
+</html>
