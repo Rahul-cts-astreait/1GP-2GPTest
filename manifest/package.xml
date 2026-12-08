@@ -6,6 +6,7 @@
         <members>TestItemService</members>
         <members>TestItemServiceTest</members>
         <members>TestItemSummaryController</members>
+        <members>TestItemSummaryControllerTest</members>
         <members>TestItemTestFactory</members>
         <members>TestItemTriggerHandler</members>
         <members>TestItemTriggerHandlerTest</members>
