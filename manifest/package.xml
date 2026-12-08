@@ -5,6 +5,7 @@
         <members>TestItemInvocableTest</members>
         <members>TestItemService</members>
         <members>TestItemServiceTest</members>
+        <members>TestItemSummaryController</members>
         <members>TestItemTestFactory</members>
         <members>TestItemTriggerHandler</members>
         <members>TestItemTriggerHandlerTest</members>
@@ -45,6 +46,7 @@
     </types>
     <types>
         <members>testItemManager</members>
+        <members>testItemSummary</members>
         <name>LightningComponentBundle</name>
     </types>
     <types>
