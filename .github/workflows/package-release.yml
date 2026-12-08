@@ -16,7 +16,7 @@
 # committed or tagged for a beta.
 #
 # Secrets: SF_DEVHUB_AUTH_URL, SF_SOURCE_AUTH_URL
-#          (sf org display -o <alias> --verbose --json -> sfdxAuthUrl)
+#          (sf org auth show-sfdx-auth-url -o <alias> --no-prompt)
 # Settings > Actions > General > Workflow permissions: "Read and write".
 
 name: Package release

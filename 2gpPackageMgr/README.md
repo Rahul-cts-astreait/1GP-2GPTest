@@ -137,7 +137,7 @@ browser; the default is `packageSource` in `config.json`.
 | Option | Where the package contents come from | Needs |
 |---|---|---|
 | **1GP** | The 1GP package in the source org (the package carrying the org's namespace, or `package1gp`), read with a Metadata API retrieve by package name. This is the package *definition*: everything in it now, including components added since the last upload. The latest uploaded version number is shown alongside. | Nothing extra: uses your login |
-| **2GP** | The latest version of the 2GP package (`package2gp`, else the `0Ho` alias in `sfdx-project.json`), read with `sf package version retrieve` against the Dev Hub. | The Salesforce CLI, a Dev Hub (`devHub`, else the CLI's `target-dev-hub`), and the **DownloadPackageVersionZips** ("Download AppExchange Package Versions") user permission on your Dev Hub user. Set `package2gpReleasedOnly` to ignore beta versions. |
+| **2GP** | The latest version of the 2GP package (`package2gp`, else the `0Ho` alias in `sfdx-project.json`), read with `sf package version retrieve` against the Dev Hub. The retrieve runs in a temp project, because it rewrites the `sfdx-project.json` of the folder it runs in. | The Salesforce CLI, a Dev Hub (`devHub`, else the CLI's `target-dev-hub`), and the **DownloadPackageVersionZips** ("Download AppExchange Package Versions") user permission on your Dev Hub user. Set `package2gpReleasedOnly` to ignore beta versions. |
 
 Retrieving the package takes a few minutes (about 5 for AgCRM 1GP: 11,211 components). It runs in
 the background and is cached in `2gpPackageMgr/.cache/` per org and option, so later opens are
@@ -313,7 +313,7 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
      "requestId": "2026-12-08T10:15:00.000Z",
      "requestedBy": "you@example.com",
      "type": "minor",
-     "version": "",
+     "version": "1.3.0",
      "baseVersion": "",
      "patchManifest": "",
      "versionName": "Dec release",
@@ -331,6 +331,18 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
      They go to `manifest/patch.xml`. Only components already in that version can be ticked (a patch
      can't add components). **Changed in the org since the base version only** narrows the list using
      each component's last-modified date in the org.
+   - It also writes the version into `sfdx-project.json` (default package directory), so the pushed
+     file matches the build. The number is pinned in `release.json` too:
+
+     | Type | `versionNumber` | `ancestorVersion` |
+     |---|---|---|
+     | Minor | `X.(Y+1).0.NEXT` (or your `X.Y.0`) | build number of the newest released `X.Y.0` |
+     | Major | `(X+1).0.0.NEXT` (or your `X.0.0`) | build number of the newest released `X.Y.0` |
+     | Patch | `X.Y.(Z+1).NEXT` on the base version's line | build number of the newest release on that line |
+
+     Plus `versionName` (yours, or `ver X.Y.Z`) and `versionDescription`. A package directory
+     `path` that doesn't exist is put back to `force-app`. **Commit & Push** refuses a
+     `sfdx-project.json` with a missing path or `<set …>` placeholders.
 3. **Push to GitHub** shows what changed under `manifest/`, `force-app/` and `sfdx-project.json`.
    **Commit & Push** commits only those paths, pulls main (the CI bot commits there too), and pushes.
    If `release.json` is part of the push, it asks you to confirm the version that will be released.

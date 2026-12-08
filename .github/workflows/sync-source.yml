@@ -5,7 +5,7 @@
 # component from the source org, replaces force-app with it (components no
 # longer listed are deleted), and commits the result back to main.
 #
-# Secrets: SF_SOURCE_AUTH_URL (sf org display -o <source org> --verbose --json -> sfdxAuthUrl)
+# Secrets: SF_SOURCE_AUTH_URL (sf org auth show-sfdx-auth-url -o <source org> --no-prompt)
 
 name: Sync source from org
 

@@ -146,7 +146,7 @@ GitHub Actions
 **One-time setup**
 
 1. Add two repository secrets (GitHub → Settings → Secrets and variables → Actions). Each is the
-   `sfdxAuthUrl` value from `sf org display -o <alias> --verbose --json`:
+   `force://…` value from `sf org auth show-sfdx-auth-url -o <alias> --no-prompt`:
    - `SF_SOURCE_AUTH_URL`: the source org (`Test2GP`)
    - `SF_DEVHUB_AUTH_URL`: the Dev Hub (`Test2GPHub`)
 2. GitHub → Settings → Actions → General → Workflow permissions: **Read and write permissions**.

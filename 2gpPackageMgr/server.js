@@ -1076,8 +1076,145 @@ async function readReleaseRequest() {
   }
 }
 
+/* ---------- sfdx-project.json: the version the next build uses ---------- */
+
+const PROJECT_FILE = 'sfdx-project.json';
+const PROJECT_FIRST_KEYS = ['path', 'default', 'package', 'versionName', 'versionNumber', 'versionDescription', 'ancestorVersion'];
+let projectFileWrites = 0; // the app's own writes, so protectProjectFile doesn't undo them
+
+async function readProjectFile() {
+  return JSON.parse(await fsp.readFile(path.join(REPO_ROOT, PROJECT_FILE), 'utf8'));
+}
+
+const defaultPackageDir = (project) => {
+  const dirs = project.packageDirectories || [];
+  return dirs.find((d) => d.default) || dirs[0] || null;
+};
+
+const VERSION_KEYS = ['versionName', 'versionNumber', 'versionDescription', 'ancestorVersion', 'ancestorId'];
+
+/**
+ * What is wrong with sfdx-project.json for a package build (empty = fine).
+ * `ignoreVersion` skips the version keys, which saving a request rewrites.
+ */
+async function projectProblems({ ignoreVersion = false } = {}) {
+  let project;
+  try {
+    project = await readProjectFile();
+  } catch (e) {
+    return [`${PROJECT_FILE} can't be read (${e.message}).`];
+  }
+  const problems = [];
+  const dir = defaultPackageDir(project);
+  if (!dir) return [`${PROJECT_FILE} has no packageDirectories.`];
+  for (const d of project.packageDirectories) {
+    if (!d.path || !fs.existsSync(path.join(REPO_ROOT, d.path))) {
+      problems.push(`the package directory "${d.path || ''}" doesn't exist (the package source is in "force-app")`);
+    }
+  }
+  if (!dir.package) problems.push('the default package directory has no "package"');
+  if (!project.namespace) problems.push('"namespace" is empty');
+  for (const [k, v] of Object.entries(dir)) {
+    if (ignoreVersion && VERSION_KEYS.includes(k)) continue;
+    if (typeof v === 'string' && v.startsWith('<set ')) problems.push(`"${k}" is the placeholder "${v}"`);
+  }
+  return problems;
+}
+
+/**
+ * Undo what `sf package version retrieve` does to sfdx-project.json: it points
+ * the default package directory at a temp folder under .sf/ and fills the
+ * version keys with "<set …>" placeholders. The path goes back to force-app;
+ * the version keys are rewritten by writeProjectVersion. Returns what changed.
+ */
+async function repairProjectFile() {
+  const file = path.join(REPO_ROOT, PROJECT_FILE);
+  const project = await readProjectFile();
+  const dir = defaultPackageDir(project);
+  const fixed = [];
+  if (dir && (!dir.path || !fs.existsSync(path.join(REPO_ROOT, dir.path))) && fs.existsSync(path.join(REPO_ROOT, 'force-app'))) {
+    fixed.push(`path "${dir.path || ''}" -> "force-app"`);
+    dir.path = 'force-app';
+  }
+  if (dir && Array.isArray(dir.dependencies) && !dir.dependencies.length) {
+    delete dir.dependencies;
+    fixed.push('removed the empty "dependencies"');
+  }
+  if (fixed.length) {
+    projectFileWrites += 1;
+    await fsp.writeFile(file, `${JSON.stringify(project, null, 2)}\n`, 'utf8');
+  }
+  return fixed;
+}
+
+/**
+ * The version a request builds and its ancestor, from the released versions
+ * recorded under releases/. The same rules as scripts/ci/release-plan.mjs:
+ *   minor / major  next X.Y.0 above the highest release; ancestor = the
+ *                  newest released non-patch version
+ *   patch          next X.Y.Z on the base version's line; ancestor = the
+ *                  newest released version on that line
+ */
+function planVersion(request, records) {
+  const released = records
+    .filter((r) => r.promoted)
+    .map((r) => ({ v: parseVer(r.version), build: r.buildNumber || r.version }))
+    .sort((a, b) => cmpVer(a.v, b.v));
+  if (!released.length) throw new Error('No released version is recorded under releases/, so the ancestor is unknown.');
+  const top = released[released.length - 1].v;
+  const wanted = request.version ? parseVer(request.version) : null;
+  let target;
+  let ancestor;
+
+  if (request.type === 'patch') {
+    const bv = parseVer(request.baseVersion);
+    const line = released.filter((r) => r.v[0] === bv[0] && r.v[1] === bv[1]);
+    ancestor = line[line.length - 1];
+    const next = Math.max(...line.map((r) => r.v[2])) + 1;
+    target = wanted || [bv[0], bv[1], next];
+    if (target[2] < next) throw new Error(`A patch of ${request.baseVersion} must be ${bv[0]}.${bv[1]}.${next} or higher.`);
+  } else {
+    const nonPatch = released.filter((r) => r.v[2] === 0);
+    ancestor = nonPatch[nonPatch.length - 1] || released[released.length - 1];
+    target = wanted || (request.type === 'major' ? [top[0] + 1, 0, 0] : [top[0], top[1] + 1, 0]);
+    if (target[2] !== 0) throw new Error(`${target.join('.')} is a patch number. Pick Patch, or use ${target[0]}.${target[1]}.0.`);
+    if (cmpVer(target, [top[0], top[1], 0]) <= 0) throw new Error(`${target.join('.')} must be higher than the latest release, ${top.join('.')}.`);
+  }
+  const version = target.join('.');
+  return {
+    version,
+    versionNumber: `${version}.NEXT`,
+    versionName: request.versionName || `ver ${version}`,
+    versionDescription: request.description || '',
+    ancestorVersion: ancestor.build,
+  };
+}
+
+/** Write the planned version into the default package directory, keeping everything else. */
+async function writeProjectVersion(plan) {
+  const file = path.join(REPO_ROOT, PROJECT_FILE);
+  const project = await readProjectFile();
+  const dir = defaultPackageDir(project);
+  const updated = {
+    ...dir,
+    versionName: plan.versionName,
+    versionNumber: plan.versionNumber,
+    versionDescription: plan.versionDescription,
+    ancestorVersion: plan.ancestorVersion,
+  };
+  delete updated.ancestorId; // one or the other, never both
+  if (Array.isArray(updated.dependencies) && !updated.dependencies.length) delete updated.dependencies;
+  const ordered = {};
+  for (const k of PROJECT_FIRST_KEYS) if (k in updated) ordered[k] = updated[k];
+  for (const [k, v] of Object.entries(updated)) if (!(k in ordered)) ordered[k] = v;
+  project.packageDirectories = project.packageDirectories.map((d) => (d === dir ? ordered : d));
+  projectFileWrites += 1;
+  await fsp.writeFile(file, `${JSON.stringify(project, null, 2)}\n`, 'utf8');
+  return { file: PROJECT_FILE, ...plan };
+}
+
 async function releaseInfo() {
-  const [records, request, proj] = await Promise.all([releaseRecords(), readReleaseRequest(), projectInfo()]);
+  const [records, request, proj, problems] = await Promise.all([releaseRecords(), readReleaseRequest(), projectInfo(), projectProblems()]);
   const dir = proj.packageDirectories.find((d) => d.default) || proj.packageDirectories[0] || {};
 
   // The ancestor of the next minor/major: the newest released non-patch version.
@@ -1093,6 +1230,14 @@ async function releaseInfo() {
   return {
     package: dir.package || '',
     namespace: proj.namespace,
+    project: {
+      file: PROJECT_FILE,
+      path: dir.path || '',
+      versionName: dir.versionName || '',
+      versionNumber: dir.versionNumber || '',
+      ancestorVersion: dir.ancestorVersion || '',
+      problems,
+    },
     records,
     next: nextVersions(records),
     latestVersion: latest ? latest.version : null,
@@ -1109,6 +1254,11 @@ async function saveReleaseRequest(session, body) {
   const version = String(body.version || '').trim();
   if (version && !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Version must look like 1.3.0, or be left blank for the next number.');
 
+  // sfdx-project.json is pushed with the request, and the build reads it.
+  const repaired = await repairProjectFile();
+  const problems = await projectProblems({ ignoreVersion: true });
+  if (problems.length) throw new Error(`Fix ${PROJECT_FILE} first: ${problems.join('; ')}.`);
+
   const request = {
     requestId: new Date().toISOString(),
     requestedBy: session.user.username,
@@ -1123,6 +1273,7 @@ async function saveReleaseRequest(session, body) {
   };
 
   let patch = null;
+  let plan;
   if (type === 'patch') {
     const base = String(body.baseVersion || '').trim();
     const rec = (await releaseRecords()).find((r) => r.version === base);
@@ -1143,10 +1294,11 @@ async function saveReleaseRequest(session, body) {
     if (!types.length) throw new Error('Tick at least one component to patch.');
     if (notInBase.length) throw new Error(`A patch can't add components. Not in ${base}: ${notInBase.join(', ')}. Ship them in the next minor version.`);
 
+    request.baseVersion = base;
+    plan = planVersion(request, await releaseRecords()); // checks the number before anything is written
     const apiVersion = (await projectInfo()).apiVersion;
     const written = await withManifestLock(() => writeManifest(manifestPath(PATCH_FILE), { fullName: null, version: apiVersion, types }));
     patch = { file: written.file, count: types.reduce((n, t) => n + t.members.length, 0) };
-    request.baseVersion = base;
     request.patchManifest = PATCH_FILE;
   } else {
     request.allowRemovals = body.allowRemovals === true;
@@ -1156,12 +1308,20 @@ async function saveReleaseRequest(session, body) {
         `(${info.removedSinceLatest.slice(0, 10).map((c) => `${c.type}: ${c.member}`).join(', ')}` +
         `${info.removedSinceLatest.length > 10 ? ', …' : ''}). Add them back, or tick "Allow removing components".`);
     }
+    plan = planVersion(request, info.records);
   }
+
+  // Pin the number, so the request, sfdx-project.json and the build agree.
+  // If the Dev Hub already has it (releases/ not pulled), CI stops instead of
+  // silently building a different number.
+  request.version = plan.version;
+  request.versionName = plan.versionName;
 
   const file = path.join(REPO_ROOT, RELEASE_FILE);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   await fsp.writeFile(file, `${JSON.stringify(request, null, 2)}\n`, 'utf8');
-  return { file: RELEASE_FILE, request, patch, info: await releaseInfo() };
+  const project = await writeProjectVersion(plan);
+  return { file: RELEASE_FILE, request, patch, project: { ...project, repaired }, info: await releaseInfo() };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1229,6 +1389,12 @@ async function gitPush(body) {
   if (!status.repo) throw new Error(status.error);
   if (status.branch !== 'main') throw new Error(`The release workflows run on main, but the repo is on "${status.branch}". Switch to main first.`);
   if (!status.files.length && !status.ahead) throw new Error('Nothing to push: manifest/, force-app/ and sfdx-project.json have no changes.');
+  await repairProjectFile();
+  const problems = await projectProblems();
+  if (problems.length) {
+    throw new Error(`Not pushed: ${PROJECT_FILE} would break the GitHub build (${problems.join('; ')}). ` +
+      'Save the release request again to rewrite the version settings.');
+  }
   if (status.releaseChanged && status.request && !status.request.invalid && body.confirmRelease !== true) {
     throw new Error('This push starts a release. Confirm it first.');
   }
@@ -1943,15 +2109,28 @@ async function latest2gp(step = () => {}) {
 }
 
 async function retrieve2gp(step) {
-  const { alias, hub, hubArgs, latest } = await latest2gp(step);
+  const { alias, hub, latest } = await latest2gp(step);
 
-  // The CLI only writes inside the project; .sf/ is already gitignored.
-  const rel = path.join('.sf', 'pkgmgr', `v-${Date.now()}`).replace(/\\/g, '/');
+  // `sf package version retrieve` rewrites the project's sfdx-project.json:
+  // it points the package directory at its output folder and fills the
+  // version fields with "<set …>" placeholders. Pushed, that breaks every
+  // build. So it runs in a throwaway project in the temp folder, never in
+  // the repo, with the Dev Hub named explicitly (a temp folder has no local
+  // CLI config).
+  const proj = await projectInfo();
+  const tmpProject = await fsp.mkdtemp(path.join(os.tmpdir(), 'pkgmgr-2gp-'));
   step(`Retrieving ${alias} ${latest.Version} (${latest.SubscriberPackageVersionId})…`);
   let files;
   try {
-    files = await runSf(['package', 'version', 'retrieve', '--package', latest.SubscriberPackageVersionId,
-      '--output-dir', rel, ...hubArgs, '--json']);
+    await fsp.mkdir(path.join(tmpProject, 'force-app'), { recursive: true });
+    await fsp.writeFile(path.join(tmpProject, 'sfdx-project.json'), JSON.stringify({
+      packageDirectories: [{ path: 'force-app', default: true }],
+      namespace: proj.namespace || '',
+      sourceApiVersion: proj.apiVersion,
+      packageAliases: proj.packageAliases,
+    }, null, 2), 'utf8');
+    files = await protectProjectFile(() => runSf(['package', 'version', 'retrieve', '--package', latest.SubscriberPackageVersionId,
+      '--output-dir', 'pkg', '--target-dev-hub', hub, '--json'], { cwd: tmpProject }));
   } catch (e) {
     if (/DownloadPackageVersionZips/i.test(e.message)) {
       throw new Error(`${e.message} In the Dev Hub (${hub}), add the "Download AppExchange Package Versions" ` +
@@ -1959,7 +2138,7 @@ async function retrieve2gp(step) {
     }
     throw e;
   } finally {
-    fsp.rm(path.join(REPO_ROOT, rel), { recursive: true, force: true }).catch(() => {});
+    fsp.rm(tmpProject, { recursive: true, force: true }).catch(() => {});
   }
 
   const types = {};
@@ -1989,14 +2168,33 @@ async function defaultDevHub() {
   throw new Error('No Dev Hub configured. Set "devHub" in config.json, or run: sf config set target-dev-hub <username>');
 }
 
+/**
+ * Safety net around a CLI call: if the repo's sfdx-project.json changes while
+ * `fn` runs, put the original back - unless the change is the app's own (a
+ * release request saved meanwhile writes the version into it).
+ */
+async function protectProjectFile(fn) {
+  const file = path.join(REPO_ROOT, 'sfdx-project.json');
+  const before = fs.existsSync(file) ? await fsp.readFile(file) : null;
+  const writes = projectFileWrites;
+  try {
+    return await fn();
+  } finally {
+    if (before && writes === projectFileWrites && fs.existsSync(file) && !before.equals(await fsp.readFile(file))) {
+      await fsp.writeFile(file, before);
+      console.warn('  ! The Salesforce CLI changed sfdx-project.json; the original was put back.');
+    }
+  }
+}
+
 /** Run the Salesforce CLI with --json and return `result`, or throw its message. */
-function runSf(args, { raw = false } = {}) {
+function runSf(args, { raw = false, cwd = REPO_ROOT } = {}) {
   for (const a of args) {
     if (!/^[A-Za-z0-9_.@:\/\\-]+$/.test(a)) throw new Error(`Unsafe CLI argument: ${a}`);
   }
   return new Promise((resolve, reject) => {
     // shell: true so Windows finds sf.cmd; the arguments are checked above.
-    const child = spawn([CONFIG.sfCommand || 'sf', ...args].join(' '), { cwd: REPO_ROOT, shell: true, windowsHide: true });
+    const child = spawn([CONFIG.sfCommand || 'sf', ...args].join(' '), { cwd, shell: true, windowsHide: true });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', () => {}); // update notices etc.

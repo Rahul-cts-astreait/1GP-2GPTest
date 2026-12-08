@@ -33,6 +33,7 @@ main(() => {
     ancestorVersion: plan.ancestor,
   };
   delete updated.ancestorId; // one or the other, never both
+  if (Array.isArray(updated.dependencies) && !updated.dependencies.length) delete updated.dependencies;
 
   // Keep a stable, readable key order.
   const ordered = {};

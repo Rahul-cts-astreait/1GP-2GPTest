@@ -102,6 +102,22 @@
         ` &middot; <span class="badge ${done ? 'badge-managed' : 'badge-new'}">${esc(info.requestStatus)}</span>`;
     }
 
+    // The version the build reads. Saving a request rewrites it.
+    const p = info.project || {};
+    $('relProject').innerHTML = p.versionNumber
+      ? `<span class="mono">${esc(p.versionNumber)}</span>` +
+        `${p.versionName ? ` &middot; ${esc(p.versionName)}` : ''}` +
+        ` &middot; ancestor <span class="mono">${esc(p.ancestorVersion || '(none)')}</span>` +
+        ` &middot; path <span class="mono">${esc(p.path)}</span>`
+      : '<span class="muted">No version set yet. Saving a request sets it.</span>';
+    const problems = p.problems || [];
+    $('relProjectProblems').hidden = !problems.length;
+    $('relProjectProblems').innerHTML = problems.length
+      ? `<span><b>${esc(p.file || 'sfdx-project.json')} would break the GitHub build:</b> ${problems.map(esc).join('; ')}. ` +
+        'Save the release request again: that puts the path back to force-app and rewrites the version settings. ' +
+        'Commit &amp; Push refuses until it is fixed.</span>'
+      : '';
+
     // Only released versions with a recorded component list can be patched.
     const sel = $('relBase');
     const prev = sel.value;
@@ -264,9 +280,13 @@
       R.info = res.info;
       renderInfo();
       const v = expectedVersion(res.request.type, res.request.version, res.request.baseVersion);
+      const pj = res.project || {};
       pm().message('success',
         `Release request saved to <code>${esc(res.file)}</code>` +
         (res.patch ? ` and ${res.patch.count} component(s) to <code>${esc(res.patch.file)}</code>` : '') +
+        (pj.versionNumber ? `. <code>${esc(pj.file)}</code> now builds <b>${esc(pj.versionNumber)}</b> ` +
+          `(${esc(pj.versionName)}) on ancestor <b>${esc(pj.ancestorVersion)}</b>` : '') +
+        ((pj.repaired || []).length ? `; repaired: ${esc(pj.repaired.join(', '))}` : '') +
         `. Nothing is built until you <b>Commit &amp; Push</b> it.`, true);
       $('gitMessage').value = `Request ${res.request.type} release ${v}`.trim() +
         (res.request.baseVersion ? ` (patch of ${res.request.baseVersion})` : '');
@@ -312,6 +332,7 @@
       let note = '';
       if (f.path === 'manifest/release.json') note = ' <span class="badge badge-modified">starts a release</span>';
       else if (f.path === 'manifest/package.xml') note = ' <span class="badge badge-managed">starts a source sync</span>';
+      else if (f.path === 'sfdx-project.json') note = ' <span class="badge badge-managed">version to build</span>';
       return `<tr><td class="mono">${esc(f.status)}</td><td class="mono">${esc(f.path)}${note}</td></tr>`;
     }).join('');
     $('gitFilesEmpty').hidden = g.files.length > 0;

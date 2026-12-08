@@ -157,6 +157,25 @@ export function packageDir(project) {
   return dir;
 }
 
+/**
+ * Stop early, with the fix, when sfdx-project.json can't work: every sf
+ * command fails if a packageDirectories path is missing. The usual cause is
+ * `sf package version retrieve` run inside this project: it points the
+ * default directory at a temp folder under .sf/ and fills the version keys
+ * with "<set …>" placeholders. (set-version.mjs rewrites the version keys,
+ * so only the paths have to be right before a build.)
+ */
+export function checkProject(project = readProject()) {
+  const missing = (project.packageDirectories || []).filter((d) => !d.path || !exists(path.join(ROOT, d.path)));
+  if (missing.length) {
+    throw new Error(`sfdx-project.json points at package director${missing.length > 1 ? 'ies' : 'y'} ` +
+      `${missing.map((d) => `"${d.path || ''}"`).join(', ')} that ${missing.length > 1 ? "aren't" : "isn't"} in the repo. ` +
+      'Set "path" back to "force-app" (saving a release request in the Package Manager does this) and push again. ' +
+      'This happens when `sf package version retrieve` runs inside the project folder.');
+  }
+  return project;
+}
+
 /** releases/<version>/release.json records, oldest first. */
 export function releaseRecords(dir = RELEASES) {
   if (!exists(dir)) return [];

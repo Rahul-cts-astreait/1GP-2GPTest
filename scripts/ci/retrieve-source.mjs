@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  args, CONTAINER_TYPES, countComponents, exists, main, mdList, packageDir, readManifest, readProject,
+  args, checkProject, CONTAINER_TYPES, countComponents, exists, main, mdList, packageDir, readManifest, readProject,
   ROOT, sf, summary, TMP_REL,
 } from './lib.mjs';
 
@@ -104,7 +104,7 @@ main(() => {
   const mode = a.mode || 'mirror';
   if (!['mirror', 'overlay'].includes(mode)) throw new Error(`--mode must be mirror or overlay (got ${mode}).`);
   const org = a['target-org'] || process.env.SOURCE_ORG || 'source';
-  const pkgDir = a['package-dir'] || packageDir(readProject()).path || 'force-app';
+  const pkgDir = a['package-dir'] || packageDir(checkProject()).path || 'force-app';
   const dest = path.join(ROOT, pkgDir, 'main', 'default');
 
   if (!exists(path.join(ROOT, manifest))) throw new Error(`Manifest ${manifest} not found.`);
