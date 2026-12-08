@@ -1,13 +1,14 @@
 {
   "packageDirectories": [
     {
-      "path": "force-app",
-      "default": true,
+      "versionName": "<set version name>",
+      "versionNumber": "<set version number>",
+      "path": ".sf/pkgmgr/v-1796705102500",
+      "default": false,
       "package": "TEST1_2GP",
-      "versionName": "ver 1.4.0",
-      "versionNumber": "1.4.0.NEXT",
-      "versionDescription": "",
-      "ancestorVersion": "1.2.0.1"
+      "versionDescription": null,
+      "ancestorVersion": "<set ancestor version>",
+      "dependencies": []
     }
   ],
   "name": "Test_2GP",
