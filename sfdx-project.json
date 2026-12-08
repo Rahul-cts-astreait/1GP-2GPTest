@@ -1,14 +1,13 @@
 {
   "packageDirectories": [
     {
-      "versionName": "<set version name>",
-      "versionNumber": "<set version number>",
-      "path": ".sf/pkgmgr/v-1796705102500",
-      "default": false,
+      "path": "force-app",
+      "default": true,
       "package": "TEST1_2GP",
-      "versionDescription": null,
-      "ancestorVersion": "<set ancestor version>",
-      "dependencies": []
+      "versionName": "ver 1.4.0",
+      "versionNumber": "1.4.0.NEXT",
+      "versionDescription": "",
+      "ancestorVersion": "1.2.0.1"
     }
   ],
   "name": "Test_2GP",
@@ -18,6 +17,7 @@
   "packageAliases": {
     "TEST1_2GP": "0Hoaj0000007H2XCAU",
     "TEST1_2GP@1.1.0-1-main": "04taj000000rAdxAAE",
-    "TEST1_2GP@1.2.0-1-main": "04taj000000rHHFAA2"
+    "TEST1_2GP@1.2.0-1-main": "04taj000000rHHFAA2",
+    "TEST1_2GP@1.4.0-1": "04taj000000tsnlAAA"
   }
 }
