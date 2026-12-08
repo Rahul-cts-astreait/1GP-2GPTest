@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+<?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <applicationVisibilities>
         <application>Test_2GP</application>
@@ -12,8 +12,7 @@
         <apexClass>TestItemService</apexClass>
         <enabled>true</enabled>
     </classAccesses>
-    <description
-  >Access to the Test 2GP app, Test Item object, Apex classes and LWC tab.</description>
+    <description>Access to the Test 2GP app, Test Item object, Apex classes and LWC tab.</description>
     <fieldPermissions>
         <editable>false</editable>
         <field>Test_Item__c.Processed_Date__c</field>
@@ -39,6 +38,7 @@
         <field>Test_Item__c.Unit_Price__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <hasActivationRequired>false</hasActivationRequired>
     <label>Test 2GP User</label>
     <objectPermissions>
         <allowCreate>true</allowCreate>
@@ -47,6 +47,7 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Test_Item__c</object>
+        <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
     <tabSettings>

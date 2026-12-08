@@ -1,10 +1,11 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+<?xml version="1.0" encoding="UTF-8"?>
 <CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
     <fullName>Status__c</fullName>
-    <description
-  >Lifecycle status. Setting it to Completed fires the Test_Item_Mark_Processed flow.</description>
+    <deprecated>false</deprecated>
+    <description>Lifecycle status. Setting it to Completed fires the Test_Item_Mark_Processed flow.</description>
     <label>Status</label>
     <required>false</required>
+    <trackTrending>false</trackTrending>
     <type>Picklist</type>
     <valueSet>
         <restricted>true</restricted>
