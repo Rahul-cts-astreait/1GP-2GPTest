@@ -92,6 +92,11 @@ const DEFAULT_CONFIG = {
   redirectUri: 'http://localhost:1717/OauthRedirect',
   port: 1717,
   apiVersion: '64.0',
+  // Release tab build status: read from the GitHub REST API (Actions runs of
+  // the repo's origin). Blank = the GITHUB_TOKEN / GH_TOKEN environment
+  // variable, else no token: fine for a public repository (60 requests an
+  // hour); a private one needs a token that can read Actions.
+  githubToken: '',
   // Where / sends you: 'production', 'sandbox', or 'custom' with defaultDomain
   // set to your My Domain host.
   defaultEnv: 'production',
@@ -985,6 +990,16 @@ const api = {
   async 'POST /api/git/push'(session, q, body) {
     return gitPush(body || {});
   },
+
+  /** Pull main from GitHub (the release records the workflow commits). */
+  async 'POST /api/git/pull'() {
+    return gitPull();
+  },
+
+  /** The "Package release" run of the last request: progress, errors, result. */
+  async 'GET /api/release/run'() {
+    return releaseRun();
+  },
 };
 
 /* ------------------------------------------------------------------ *
@@ -1259,6 +1274,14 @@ async function saveReleaseRequest(session, body) {
   const version = String(body.version || '').trim();
   if (version && !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Version must look like 1.3.0, or be left blank for the next number.');
 
+  // The version number comes from the releases/ records, and the workflow
+  // commits a new one after every release: work from GitHub's latest.
+  const behind = await behindOrigin();
+  if (behind) {
+    throw new Error(`GitHub has ${behind} commit(s) on main that this repo doesn't, such as the record of a finished release. ` +
+      'Click Pull From GitHub first, so the version number is worked out from every release.');
+  }
+
   // sfdx-project.json is pushed with the request, and the build reads it.
   const repaired = await repairProjectFile();
   const problems = await projectProblems({ ignoreVersion: true });
@@ -1336,7 +1359,8 @@ async function saveReleaseRequest(session, body) {
 
 function runGit(args) {
   return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd: REPO_ROOT, windowsHide: true });
+    // No terminal prompts: a missing credential fails instead of hanging.
+    const child = spawn('git', args, { cwd: REPO_ROOT, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -1352,10 +1376,16 @@ async function git(args) {
   return r.out;
 }
 
-/** https://github.com/owner/repo(.git) or git@github.com:owner/repo(.git) -> the repo's Actions page. */
+/** https://github.com/owner/repo(.git) or git@github.com:owner/repo(.git) -> { owner, repo }. */
+function githubRepo(remote) {
+  const m = String(remote || '').trim().match(/github\.com[/:]([^/]+)\/(.+?)(?:\.git)?\/?$/);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+
+/** The repo's Actions page. */
 function actionsUrl(remote) {
-  const m = String(remote || '').trim().match(/github\.com[/:]([^/]+)\/(.+?)(?:\.git)?$/);
-  return m ? `https://github.com/${m[1]}/${m[2]}/actions` : null;
+  const gh = githubRepo(remote);
+  return gh ? `https://github.com/${gh.owner}/${gh.repo}/actions` : null;
 }
 
 async function gitStatus() {
@@ -1423,6 +1453,12 @@ async function gitPush(body) {
     const push = await runGit(['push', 'origin', 'HEAD:main']);
     if (push.code !== 0) throw new Error(`${committed.length ? 'Committed locally, but ' : ''}the push failed: ${(push.err || push.out).trim()}`);
 
+    // Remember the pushed commit, so the Release tab follows the run it starts.
+    if (status.releaseChanged) {
+      const sha = (await git(['rev-parse', 'HEAD'])).trim();
+      await rememberReleasePush({ sha, pushedAt: new Date().toISOString(), request: status.request });
+    }
+
     return {
       pushed: true,
       head: (await git(['log', '-1', '--format=%h %s'])).trim(),
@@ -1433,6 +1469,203 @@ async function gitPush(body) {
       actionsUrl: status.actionsUrl,
     };
   });
+}
+
+/** Bring main up to date with GitHub: the release records the workflow commits. */
+async function gitPull() {
+  const status = await gitStatus();
+  if (!status.repo) throw new Error(status.error);
+  if (status.branch !== 'main') throw new Error(`The repo is on "${status.branch}". Switch to main first.`);
+
+  return withManifestLock(async () => {
+    // A sfdx-project.json broken by `sf package version retrieve` (older
+    // versions of this app) is never wanted, and it would clash with the
+    // release commit's own update: put the committed one back first.
+    let restoredProject = false;
+    if ((await projectProblems()).length && (await runGit(['diff', '--quiet', 'HEAD', '--', PROJECT_FILE])).code === 1) {
+      await git(['checkout', 'HEAD', '--', PROJECT_FILE]);
+      restoredProject = true;
+    }
+    const before = (await git(['rev-parse', 'HEAD'])).trim();
+    const pull = await runGit(['pull', '--rebase', '--autostash', 'origin', 'main']);
+    if (pull.code !== 0) {
+      await runGit(['rebase', '--abort']);
+      throw new Error(`Pulling main failed: ${(pull.err || pull.out).trim()} Resolve it with git (git status), then try again.`);
+    }
+    const after = (await git(['rev-parse', 'HEAD'])).trim();
+    const changed = before === after ? [] : (await git(['diff', '--name-only', before, after])).split(/\r?\n/).filter(Boolean);
+    localCache.clear(); // files in force-app may have changed
+    return { pulled: true, head: (await git(['log', '-1', '--format=%h %s'])).trim(), changed, restoredProject };
+  });
+}
+
+/** Fetch main and count the commits GitHub has that this repo doesn't (0 when offline). */
+async function behindOrigin() {
+  const fetched = await runGit(['fetch', '--quiet', 'origin', 'main']);
+  if (fetched.code !== 0) return 0;
+  const r = await runGit(['rev-list', '--count', 'HEAD..origin/main']);
+  return r.code === 0 ? Number(r.out.trim()) || 0 : 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Build status - the "Package release" GitHub Actions run, read from the
+ * GitHub REST API, so the Release tab can say when a build is done or why
+ * it failed. Uses `githubToken` (config) / GITHUB_TOKEN / GH_TOKEN when
+ * set, else no token. Responses are cached (and revalidated with ETags) so
+ * polling stays well inside GitHub's limits.
+ * ------------------------------------------------------------------ */
+
+const RELEASE_WORKFLOW = 'package-release.yml';
+const ghCache = new Map();    // url -> { at, etag, data }
+const runResults = new Map(); // run id -> details of a finished run (they never change)
+const releasePushFile = () => path.join(CACHE_DIR, 'release-push.json');
+const githubToken = () => CONFIG.githubToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
+// Annotations every run carries that say nothing about the build.
+const ANNOTATION_NOISE = /^Process completed with exit code|Node\.js \d+ is deprecated|actions are deprecated/i;
+
+async function rememberReleasePush(push) {
+  await fsp.mkdir(CACHE_DIR, { recursive: true });
+  await fsp.writeFile(releasePushFile(), JSON.stringify(push, null, 2), 'utf8');
+  for (const url of [...ghCache.keys()]) if (url.includes('/runs?')) ghCache.delete(url); // see the new run at once
+}
+
+function lastReleasePush() {
+  try { return JSON.parse(fs.readFileSync(releasePushFile(), 'utf8')); } catch { return null; }
+}
+
+/** GET a GitHub API path; reuses the cached answer for `ttlMs`, then revalidates it. */
+async function ghApi(urlPath, ttlMs) {
+  const url = `https://api.github.com${urlPath}`;
+  const hit = ghCache.get(url);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.data;
+  const token = githubToken();
+  const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': '2gp-package-manager' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (hit && hit.etag) headers['If-None-Match'] = hit.etag;
+  let res;
+  try {
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  } catch (e) {
+    throw new Error(`GitHub can't be reached (${e.message}).`);
+  }
+  if (res.status === 304 && hit) {
+    hit.at = Date.now();
+    return hit.data;
+  }
+  if (!res.ok) {
+    if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
+      const reset = new Date(Number(res.headers.get('x-ratelimit-reset')) * 1000);
+      throw new Error(`GitHub's API limit is used up until ${reset.toLocaleTimeString()}.` +
+        (token ? '' : ' Set "githubToken" in config.json (or GITHUB_TOKEN) for a much higher limit.'));
+    }
+    if (res.status === 401 || res.status === 404) {
+      throw new Error(`GitHub answered ${res.status}. ` + (token
+        ? 'Check that the token can read this repository and its Actions.'
+        : 'A private repository needs "githubToken" in config.json (or GITHUB_TOKEN).'));
+    }
+    throw new Error(`GitHub answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  const data = await res.json();
+  if (ghCache.size > 300) ghCache.clear();
+  ghCache.set(url, { at: Date.now(), etag: res.headers.get('etag'), data });
+  return data;
+}
+
+/** The release record on GitHub's main that this run wrote (releases/<v>/release.json). */
+async function recordOfRun(runId) {
+  const list = await runGit(['ls-tree', '--name-only', 'origin/main', 'releases/']);
+  if (list.code !== 0) return null;
+  for (const dir of list.out.split(/\r?\n/).filter(Boolean)) {
+    const shown = await runGit(['show', `origin/main:${dir}/release.json`]);
+    if (shown.code !== 0) continue;
+    try {
+      const rec = JSON.parse(shown.out);
+      if (String(rec.workflowRun || '').endsWith(`/runs/${runId}`)) return rec;
+    } catch { /* skip */ }
+  }
+  return null;
+}
+
+/** The release request a pushed commit carried (manifest/release.json at that commit). */
+async function requestAt(sha) {
+  const shown = await runGit(['show', `${sha}:${RELEASE_FILE}`]);
+  if (shown.code !== 0) return null;
+  try { return JSON.parse(shown.out); } catch { return null; }
+}
+
+/**
+ * The run to show - the one started by the last release push from this app
+ * if GitHub has it, else the newest "Package release" run - with its current
+ * step, and once finished its outcome: errors and notices from the run's
+ * annotations, and the release record the run committed to main.
+ */
+async function releaseRun() {
+  const remote = (await runGit(['remote', 'get-url', 'origin'])).out.trim();
+  const gh = githubRepo(remote);
+  if (!gh) return { configured: false, error: `origin (${remote || 'not set'}) is not a GitHub repository.` };
+  const repoUrl = `https://github.com/${gh.owner}/${gh.repo}`;
+  const api = `/repos/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}`;
+  // Without a token GitHub allows 60 requests an hour: ask at most twice a minute.
+  const ttl = githubToken() ? 5000 : 30000;
+  const base = { configured: true, repoUrl, actionsUrl: `${repoUrl}/actions/workflows/${RELEASE_WORKFLOW}`, authenticated: !!githubToken() };
+
+  const runs = (await ghApi(`${api}/actions/workflows/${RELEASE_WORKFLOW}/runs?per_page=10`, ttl)).workflow_runs || [];
+  const push = lastReleasePush();
+  let run = push && push.sha ? runs.find((r) => r.head_sha === push.sha) : null;
+  // Pushed a moment ago and GitHub hasn't created the run yet.
+  if (!run && push && push.sha && Date.now() - Date.parse(push.pushedAt) < 10 * 60000 &&
+    !runs.some((r) => Date.parse(r.created_at) >= Date.parse(push.pushedAt))) {
+    return { ...base, waiting: true, push: { sha: push.sha, pushedAt: push.pushedAt }, request: push.request || null };
+  }
+  run = run || runs[0];
+  if (!run) return { ...base, run: null };
+  const key = `${run.id}:${run.run_attempt}`; // a re-run keeps the id, with a new attempt
+  if (run.status === 'completed' && runResults.has(key)) return { ...base, ...runResults.get(key) };
+
+  const jobs = (await ghApi(`${api}/actions/runs/${run.id}/jobs`, ttl)).jobs || [];
+  const steps = jobs.flatMap((j) => (j.steps || [])
+    .filter((s) => !/^(Set up job|Complete job|Post )/.test(s.name))
+    .map((s) => ({ name: s.name, status: s.status, conclusion: s.conclusion })));
+  const current = steps.find((s) => s.status === 'in_progress');
+  const failed = steps.find((s) => s.conclusion === 'failure');
+  const info = {
+    run: {
+      id: run.id,
+      number: run.run_number,
+      url: run.html_url,
+      event: run.event,
+      title: run.display_title,
+      headSha: run.head_sha,
+      attempt: run.run_attempt,
+      status: run.status,          // queued | in_progress | completed
+      conclusion: run.conclusion,  // success | failure | cancelled | … (when completed)
+      createdAt: run.run_started_at || run.created_at,
+      updatedAt: run.updated_at,
+      step: current ? current.name : null,
+      failedStep: failed ? failed.name : null,
+      stepsDone: steps.filter((s) => s.status === 'completed').length,
+      stepsTotal: steps.length,
+      steps,
+    },
+    request: run.event === 'push' ? await requestAt(run.head_sha) : null,
+  };
+  if (run.status !== 'completed') return { ...base, ...info };
+
+  const notes = [];
+  for (const j of jobs) {
+    const list = await ghApi(`${api}/check-runs/${j.id}/annotations?per_page=50`, 60000);
+    for (const a of list || []) notes.push({ level: a.annotation_level, title: a.title || '', message: a.message || '' });
+  }
+  info.errors = notes.filter((n) => n.level === 'failure' && !ANNOTATION_NOISE.test(n.message)).map((n) => n.message);
+  info.warnings = notes.filter((n) => n.level === 'warning' && !ANNOTATION_NOISE.test(n.message)).map((n) => n.message);
+  info.notices = notes.filter((n) => n.level === 'notice').map((n) => (n.title ? `${n.title}: ${n.message}` : n.message));
+  // A released build commits its record to main: fetch it, so the details
+  // can be shown (and the Release tab knows main moved on).
+  await runGit(['fetch', '--quiet', 'origin', 'main']);
+  info.record = run.conclusion === 'success' ? await recordOfRun(run.id) : null;
+  if (info.record && info.record.tag) info.releaseUrl = `${repoUrl}/releases/tag/${info.record.tag}`;
+  runResults.set(key, info);
+  return { ...base, ...info };
 }
 
 /* ------------------------------------------------------------------ *

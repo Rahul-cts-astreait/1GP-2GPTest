@@ -292,6 +292,11 @@ export function summary(markdown) {
 }
 
 const annotate = (s) => s.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A');
+/** A notice annotation: shown on the run page, and read back by the Package Manager's Release tab. */
+export function notice(msg, title = '') {
+  const t = title ? ` title=${title.replace(/[%\r\n:,]/g, ' ')}` : '';
+  console.log(inActions() ? `::notice${t}::${annotate(msg)}` : `NOTICE: ${title ? `${title}: ` : ''}${msg}`);
+}
 export function warn(msg) {
   console.log(inActions() ? `::warning::${annotate(msg)}` : `WARNING: ${msg}`);
 }

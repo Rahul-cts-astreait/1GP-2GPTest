@@ -1588,6 +1588,8 @@
       markSort('#orgTable', state.orgSort);
       const name = window.location.hash.replace('#', '') || 'package';
       showView(VIEWS.includes(name) ? name : 'package');
+      // A build still running on GitHub is followed whichever tab opens.
+      if (name !== 'release' && window.PkgMgrRelease) window.PkgMgrRelease.watch();
       await loadMetadataTypes();
       loadOrgListing(false);
     } catch (e) {

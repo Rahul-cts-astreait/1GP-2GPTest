@@ -21,7 +21,7 @@
 
 import path from 'node:path';
 import {
-  args, bool, copyFile, exists, fmt3, fmt4, cmpVersion, main, packageDir, parseVersion, readJson,
+  args, bool, copyFile, exists, fmt3, fmt4, cmpVersion, main, notice, packageDir, parseVersion, readJson,
   readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, writeJson, ROOT,
 } from './lib.mjs';
 
@@ -67,6 +67,7 @@ main(() => {
   const done = records.find((r) => r.requestId && r.requestId === requestId);
   if (done) {
     setOutput('skip', 'true');
+    notice(`Request ${requestId} was already released as ${done.version} (${done.subscriberPackageVersionId}). Save a new request to build again.`, 'Nothing to do');
     summary(`### Nothing to do\nRequest \`${requestId}\` was already released as **${done.version}** (\`${done.subscriberPackageVersionId}\`).`);
     return;
   }

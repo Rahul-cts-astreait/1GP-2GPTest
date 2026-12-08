@@ -17,7 +17,7 @@
  * Env:   DEVHUB (default devhub), CREATE_WAIT minutes (default 120)
  */
 
-import { main, readJson, setOutput, sf, summary, tmp, writeJson } from './lib.mjs';
+import { main, notice, readJson, setOutput, sf, summary, tmp, writeJson } from './lib.mjs';
 
 function coverageOf(report) {
   const c = report.CodeCoverage;
@@ -46,6 +46,7 @@ main(() => {
   const coverage = coverageOf(report);
   const buildNumber = report.Version || plan.versionNumber;
   console.log(`Created ${buildNumber} (${id}), Apex coverage ${coverage ?? 'n/a'}%.`);
+  notice(`${plan.package} ${buildNumber} (${id}) created. Apex code coverage ${coverage ?? 'n/a'}%.`, 'Package version created');
 
   let promoted = false;
   if (plan.promote) {
@@ -56,6 +57,7 @@ main(() => {
     console.log(`Promoting ${buildNumber} to Released…`);
     sf(['package', 'version', 'promote', '--package', id, '--target-dev-hub', devhub, '--no-prompt']);
     promoted = true;
+    notice(`${plan.package} ${buildNumber} (${id}) promoted to Released.`, 'Released');
   }
 
   const build = {

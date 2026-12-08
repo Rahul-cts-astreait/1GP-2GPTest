@@ -27,7 +27,10 @@
     baseRows: [],         // { type, member, modified, modifiedBy, inOrg }
     selection: new Set(), // "type|member"
     git: null,            // GET /api/git/status
+    run: null,            // GET /api/release/run
+    runTimer: null,
   };
+  const RUN_POLL_MS = 15000;
 
   const $ = (id) => document.getElementById(id);
   const pm = () => window.PkgMgr;
@@ -52,6 +55,152 @@
       pm().message('error', `Could not read the release records: ${esc(e.message)}`);
     }
     loadGit();
+    loadRun();
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Build status: the "Package release" run on GitHub. Polled while it
+   * runs, whichever tab is open; a message says when it ends.
+   * ---------------------------------------------------------------- */
+
+  const runActive = (d) => !!d && !d.error && (d.waiting || (d.run && d.run.status !== 'completed'));
+  const runKey = (d) => (d && d.run ? `${d.run.id}:${d.run.attempt}` : '');
+
+  async function loadRun() {
+    clearTimeout(R.runTimer);
+    const prev = R.run;
+    let data;
+    try {
+      data = await pm().api('/api/release/run');
+    } catch (e) {
+      data = { error: e.message };
+    }
+    R.run = data;
+    renderRun();
+    // It was running (or about to) when last seen, and now it's done: say so.
+    const finished = data.run && data.run.status === 'completed' &&
+      ((prev && prev.waiting) || (runActive(prev) && runKey(prev) === runKey(data)));
+    if (finished) {
+      announceRun(data);
+      loadGit();
+      pm().api('/api/release').then((info) => { R.info = info; renderInfo(); }).catch(() => {});
+    }
+    // Keep following a running build; after an error (GitHub unreachable, API limit) ask less often.
+    if (runActive(data)) R.runTimer = setTimeout(loadRun, RUN_POLL_MS);
+    else if (data.error && (runActive(prev) || (prev && prev.error))) R.runTimer = setTimeout(loadRun, 60000);
+  }
+
+  function runVersion(d) {
+    const q = d.request || {};
+    if (d.record) return `${d.record.package} ${d.record.buildNumber || d.record.version}`;
+    return [(R.info && R.info.package) || '', q.version || ''].join(' ').trim();
+  }
+
+  function announceRun(d) {
+    const r = d.run;
+    const link = ` <a href="${esc(r.url)}" target="_blank" rel="noopener">Open the run</a>.`;
+    if (r.conclusion === 'success') {
+      const rec = d.record;
+      pm().message('success', rec
+        ? `<b>${esc(runVersion(d))} is ${rec.promoted ? 'released' : 'built (beta)'}</b>: <code>${esc(rec.subscriberPackageVersionId)}</code>` +
+          `${rec.codeCoverage != null ? `, Apex code coverage ${esc(rec.codeCoverage)}%` : ''}. ` +
+          'Click <b>Pull From GitHub</b> on the Release tab to bring its record into this repo.' + link
+        : `<b>The Package release run finished.</b> ${esc((d.notices || []).join(' ') || '')}` + link);
+    } else if (r.conclusion === 'failure') {
+      pm().message('error', `<b>The Package release run failed${r.failedStep ? ` at "${esc(r.failedStep)}"` : ''}.</b> ` +
+        `${esc((d.errors || [])[0] || 'See the run for details.')}` + link);
+    } else {
+      pm().message('warn', `The Package release run ended: ${esc(r.conclusion || r.status)}.` + link);
+    }
+  }
+
+  function renderRun() {
+    const box = $('relRun');
+    if (!box) return;
+    const d = R.run;
+    $('btnGitPull').hidden = !(R.git && R.git.repo && R.git.behind > 0);
+    if (!d) { box.innerHTML = '<span class="muted">…</span>'; return; }
+    if (d.error) {
+      box.innerHTML = `<span class="muted">Build status unavailable: ${esc(d.error)}</span>`;
+      return;
+    }
+    if (d.waiting) {
+      box.innerHTML = `<span class="spinner">Pushed <code>${esc(d.push.sha.slice(0, 7))}</code> at ${esc(fmtDate(d.push.pushedAt))}. ` +
+        'Waiting for GitHub to start the Package release run…</span>';
+      return;
+    }
+    if (!d.run) {
+      box.innerHTML = `<span class="muted">No Package release run yet. <a href="${esc(d.actionsUrl)}" target="_blank" rel="noopener">Workflow on GitHub</a></span>`;
+      return;
+    }
+
+    const r = d.run;
+    let state;
+    if (r.status === 'queued' || r.status === 'waiting' || r.status === 'pending') state = '<span class="badge badge-wild">Queued</span>';
+    else if (r.status !== 'completed') state = `<span class="spinner"><b>Running</b> step ${r.stepsDone + 1} of ${r.stepsTotal}: ${esc(r.step || '…')}</span>`;
+    else if (r.conclusion === 'success') state = '<span class="badge badge-repo">Succeeded</span>';
+    else if (r.conclusion === 'failure') state = `<span class="badge badge-orgonly">Failed</span>${r.failedStep ? ` at <b>${esc(r.failedStep)}</b>` : ''}`;
+    else state = `<span class="badge badge-managed">${esc(r.conclusion || r.status)}</span>`;
+
+    const q = d.request;
+    const rec = d.record;
+    const rows = [
+      ['Status', state],
+      ['Run', `<a href="${esc(r.url)}" target="_blank" rel="noopener">#${esc(r.number)}${r.attempt > 1 ? ` (attempt ${esc(r.attempt)})` : ''}</a> ` +
+        `<span class="muted">${esc(r.title || '')} &middot; ${esc(r.event)} &middot; <code>${esc(String(r.headSha).slice(0, 7))}</code> &middot; ` +
+        `started ${esc(fmtDate(r.createdAt))}${r.status === 'completed' ? `, ended ${esc(fmtDate(r.updatedAt))}` : ''}</span>`],
+    ];
+    if (q && !q.invalid) {
+      rows.push(['Request', `<b>${esc(q.type)}</b> ${esc(q.version || '(next)')}${q.baseVersion ? ` patching ${esc(q.baseVersion)}` : ''}` +
+        ` &middot; promote: ${q.promote === false ? 'no (beta)' : 'yes'}${q.requestedBy ? ` &middot; by ${esc(q.requestedBy)}` : ''}`]);
+    }
+    if (rec) {
+      rows.push(['Version', `<b>${esc(rec.package)} ${esc(rec.buildNumber || rec.version)}</b>${rec.versionName ? ` (${esc(rec.versionName)})` : ''}` +
+        ` &middot; ${rec.promoted ? 'Released' : 'Beta'}${rec.ancestor ? ` &middot; ancestor ${esc(rec.ancestor)}` : ''}`]);
+      rows.push(['Subscriber Package Version', `<code>${esc(rec.subscriberPackageVersionId)}</code>` +
+        (rec.installUrl ? ` &middot; <a href="${esc(rec.installUrl)}" target="_blank" rel="noopener">Install link</a>` : '') +
+        (d.releaseUrl ? ` &middot; <a href="${esc(d.releaseUrl)}" target="_blank" rel="noopener">GitHub release ${esc(rec.tag)}</a>` : '')]);
+      if (rec.codeCoverage != null) rows.push(['Apex Code Coverage', `${esc(rec.codeCoverage)}%`]);
+    }
+    if ((d.notices || []).length && !rec) rows.push(['Result', d.notices.map(esc).join('<br>')]);
+
+    let html = `<table class="detail">${rows.map(([k, v]) => `<tr><td class="lbl">${esc(k)}</td><td class="val">${v}</td></tr>`).join('')}</table>`;
+    if ((d.errors || []).length) {
+      html += `<div class="msg msg-error"><span><b>Errors</b><br>${d.errors.map((e) => `<span style="white-space:pre-wrap">${esc(e)}</span>`).join('<br><br>')}</span></div>`;
+    }
+    if ((d.warnings || []).length) {
+      html += `<div class="msg msg-warn"><span>${d.warnings.map((w) => `<span style="white-space:pre-wrap">${esc(w)}</span>`).join('<br>')}</span></div>`;
+    }
+    if (r.status === 'completed' && R.git && R.git.behind > 0) {
+      html += `<div class="msg msg-info"><span>GitHub's main has ${esc(R.git.behind)} commit(s) this repo doesn't` +
+        `${rec ? `, including the record of ${esc(rec.version)}` : ''}. Click <b>Pull From GitHub</b> before the next release request.</span></div>`;
+    }
+    if (r.steps && r.steps.length) {
+      const icon = (s) => (s.conclusion === 'success' ? '&#10003;' : s.conclusion === 'failure' ? '&#10007;'
+        : s.conclusion === 'skipped' ? '&ndash;' : s.status === 'in_progress' ? '&#8230;' : '&middot;');
+      html += `<details${r.status !== 'completed' ? ' open' : ''}><summary class="muted">Steps (${esc(r.stepsDone)} of ${esc(r.stepsTotal)} done)</summary>` +
+        `<ol>${r.steps.map((s) => `<li>${icon(s)} ${esc(s.name)}${s.conclusion && s.conclusion !== 'success' ? ` <span class="muted">(${esc(s.conclusion)})</span>` : ''}</li>`).join('')}</ol></details>`;
+    }
+    box.innerHTML = html;
+  }
+
+  async function pull() {
+    const btn = $('btnGitPull');
+    btn.disabled = true;
+    const busy = pm().message('info', '<span class="spinner">Pulling main from GitHub…</span>');
+    try {
+      const res = await pm().api('/api/git/pull', { method: 'POST', body: '{}' });
+      busy.remove();
+      pm().message('success', `Pulled: now at <code>${esc(res.head)}</code>, ${res.changed.length} file(s) updated.` +
+        (res.restoredProject ? ' The broken local sfdx-project.json was replaced by the committed one first.' : ''), true);
+      await Promise.all([loadGit(), (async () => { R.info = await pm().api('/api/release'); renderInfo(); })()]);
+      renderRun();
+    } catch (e) {
+      busy.remove();
+      pm().message('error', esc(e.message));
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   /** The version CI will build for a request (its own number, or the next one). */
@@ -338,6 +487,7 @@
     $('gitFilesEmpty').hidden = g.files.length > 0;
     $('gitFilesEmpty').textContent = g.ahead ? 'No uncommitted changes; local commits are waiting to be pushed.' : 'No changes to commit.';
     $('btnGitPush').disabled = (!g.files.length && !g.ahead) || g.branch !== 'main';
+    renderRun(); // the Pull button follows the behind count
     if (!$('gitMessage').value) {
       $('gitMessage').value = g.releaseChanged ? 'Request package release' : 'Update package.xml from the Package Manager';
     }
@@ -377,6 +527,7 @@
         (started ? ` ${started}` : '') +
         (res.actionsUrl ? `: <a href="${esc(res.actionsUrl)}" target="_blank" rel="noopener">watch it in GitHub Actions</a>.` : (started ? '.' : '')));
       $('gitMessage').value = '';
+      if (res.releaseRequested) setTimeout(loadRun, 3000); // follow the run it starts
       await Promise.all([loadGit(), (async () => { R.info = await pm().api('/api/release'); renderInfo(); })()]);
     } catch (e) {
       busy.remove();
@@ -411,10 +562,16 @@
       renderPatch();
     };
     $('btnGitRefresh').onclick = loadGit;
+    $('btnRunRefresh').onclick = loadRun;
+    $('btnGitPull').onclick = pull;
     $('btnGitPush').onclick = push;
   }
 
   window.PkgMgrRelease = {
+    /** At start-up: pick up a build that is still running, whichever tab opens. */
+    watch() {
+      if (window.PkgMgr) loadRun();
+    },
     show() {
       if (!window.PkgMgr) return;
       if (!R.wired) wire();

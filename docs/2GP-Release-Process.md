@@ -321,6 +321,18 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 
 ## 8. Check results and install
 
+- **In the Package Manager:** the Release tab's **Latest Build on GitHub** panel follows the run
+  started by your last push:
+  - while it runs, it shows the current step, refreshing every 15 seconds on any tab;
+  - when it finishes, a message appears. On success it gives the version, the `04t…` id, the code
+    coverage, the install link and the GitHub release. On failure it names the failed step and gives
+    the error, for example the Salesforce error from `sf package version create`.
+
+  After a release, click **Pull From GitHub**. That brings the record the workflow committed into
+  your repo, and **Save Release Request** refuses until you do, so the next number counts every release.
+  The panel reads the GitHub API without a token, which is fine for a public repository (60 requests an
+  hour). A private repository needs `"githubToken"` in `2gpPackageMgr/config.json` (or a
+  `GITHUB_TOKEN` environment variable) with read access to Actions.
 - **Run summary:** open the run in **Actions**. The summary shows the release plan, the files
   retrieved, the added and removed components, the version id and the install link.
 - **Artifact:** each release run keeps `release-<version>-<run id>` (plan, build result, release

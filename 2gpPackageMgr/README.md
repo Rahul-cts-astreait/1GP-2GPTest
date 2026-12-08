@@ -351,6 +351,17 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
 3. **Push to GitHub** shows what changed under `manifest/`, `force-app/` and `sfdx-project.json`.
    **Commit & Push** commits only those paths, pulls main (the CI bot commits there too), and pushes.
    If `release.json` is part of the push, it asks you to confirm the version that will be released.
+4. **Latest Build on GitHub** follows the **Package release** run that the push started (otherwise
+   the newest one). While the run is going it shows the current step, and keeps checking every 15
+   seconds on any tab. When the run ends, a message appears:
+   - **success:** the version, `04t…`, code coverage, install link and GitHub release;
+   - **failure:** the step that failed and the error (the run's error annotations).
+
+   **Pull From GitHub** appears when main on GitHub has commits this repo doesn't, such as the record
+   a release commits. **Save Release Request** refuses until you pull, so version numbers are worked
+   out from every release. The status comes from the GitHub REST API: no token is needed for a public
+   repository (limit: 60 requests an hour; the app asks at most twice a minute). Set `githubToken`
+   in `config.json`, or `GITHUB_TOKEN`, for a private repository.
 
 What the push starts:
 
