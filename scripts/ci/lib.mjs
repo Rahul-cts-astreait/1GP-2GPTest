@@ -157,13 +157,56 @@ export function packageDir(project) {
   return dir;
 }
 
+const VERSION_KEYS = ['versionName', 'versionNumber', 'versionDescription', 'ancestorVersion', 'ancestorId'];
+
+/**
+ * Undo what `sf package version retrieve` does when it runs inside this
+ * project (an older Package Manager did that, and the result got pushed):
+ *   - the package directory path points at a temp folder under .sf/  -> force-app
+ *   - "default": false                                              -> true
+ *   - "<set …>" placeholders / null in the version keys             -> removed
+ *     (set-version.mjs writes them again before the build)
+ *   - an empty "dependencies"                                       -> removed
+ * Writes the file only if something changed, and returns what changed. The
+ * release commit then carries the repaired file to main.
+ */
+export function repairProject() {
+  const project = readProject();
+  const dirs = project.packageDirectories || [];
+  const fixed = [];
+  const forceApp = exists(path.join(ROOT, 'force-app'));
+  for (const d of dirs) {
+    if ((!d.path || !exists(path.join(ROOT, d.path))) && forceApp && !dirs.some((o) => o.path === 'force-app')) {
+      fixed.push(`path "${d.path || ''}" -> "force-app"`);
+      d.path = 'force-app';
+    }
+    for (const k of VERSION_KEYS) {
+      if (k in d && (d[k] === null || (typeof d[k] === 'string' && d[k].startsWith('<set ')))) {
+        fixed.push(`removed ${k} ${JSON.stringify(d[k])}`);
+        delete d[k];
+      }
+    }
+    if (Array.isArray(d.dependencies) && !d.dependencies.length) {
+      fixed.push('removed the empty "dependencies"');
+      delete d.dependencies;
+    }
+  }
+  if (dirs.length && !dirs.some((d) => d.default === true)) {
+    const d = dirs.find((o) => o.path === 'force-app') || dirs[0];
+    d.default = true;
+    fixed.push(`"default" -> true on "${d.path}"`);
+  }
+  if (fixed.length) {
+    writeJson(projectFile(), project);
+    warn(`sfdx-project.json was broken (usually \`sf package version retrieve\` run inside the project) and was repaired: ${fixed.join('; ')}.`);
+  }
+  return fixed;
+}
+
 /**
  * Stop early, with the fix, when sfdx-project.json can't work: every sf
- * command fails if a packageDirectories path is missing. The usual cause is
- * `sf package version retrieve` run inside this project: it points the
- * default directory at a temp folder under .sf/ and fills the version keys
- * with "<set …>" placeholders. (set-version.mjs rewrites the version keys,
- * so only the paths have to be right before a build.)
+ * command fails if a packageDirectories path is missing. Run repairProject()
+ * first; this catches what it can't repair.
  */
 export function checkProject(project = readProject()) {
   const missing = (project.packageDirectories || []).filter((d) => !d.path || !exists(path.join(ROOT, d.path)));
@@ -172,6 +215,10 @@ export function checkProject(project = readProject()) {
       `${missing.map((d) => `"${d.path || ''}"`).join(', ')} that ${missing.length > 1 ? "aren't" : "isn't"} in the repo. ` +
       'Set "path" back to "force-app" (saving a release request in the Package Manager does this) and push again. ' +
       'This happens when `sf package version retrieve` runs inside the project folder.');
+  }
+  if (!(project.packageDirectories || []).some((d) => d.default === true)) {
+    throw new Error('sfdx-project.json has no package directory with "default": true. Set it on "force-app" ' +
+      '(saving a release request in the Package Manager does this) and push again.');
   }
   return project;
 }

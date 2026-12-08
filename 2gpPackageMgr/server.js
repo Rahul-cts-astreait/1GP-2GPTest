@@ -1112,6 +1112,7 @@ async function projectProblems({ ignoreVersion = false } = {}) {
       problems.push(`the package directory "${d.path || ''}" doesn't exist (the package source is in "force-app")`);
     }
   }
+  if (!project.packageDirectories.some((d) => d.default === true)) problems.push('no package directory has "default": true');
   if (!dir.package) problems.push('the default package directory has no "package"');
   if (!project.namespace) problems.push('"namespace" is empty');
   for (const [k, v] of Object.entries(dir)) {
@@ -1135,6 +1136,10 @@ async function repairProjectFile() {
   if (dir && (!dir.path || !fs.existsSync(path.join(REPO_ROOT, dir.path))) && fs.existsSync(path.join(REPO_ROOT, 'force-app'))) {
     fixed.push(`path "${dir.path || ''}" -> "force-app"`);
     dir.path = 'force-app';
+  }
+  if (dir && !project.packageDirectories.some((d) => d.default === true)) {
+    dir.default = true;
+    fixed.push(`"default" -> true`);
   }
   if (dir && Array.isArray(dir.dependencies) && !dir.dependencies.length) {
     delete dir.dependencies;

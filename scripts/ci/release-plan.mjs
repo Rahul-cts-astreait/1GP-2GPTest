@@ -21,7 +21,7 @@
 
 import path from 'node:path';
 import {
-  args, bool, checkProject, copyFile, exists, fmt3, fmt4, cmpVersion, main, packageDir, parseVersion, readJson,
+  args, bool, copyFile, exists, fmt3, fmt4, cmpVersion, main, packageDir, parseVersion, readJson,
   readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, writeJson, ROOT,
 } from './lib.mjs';
 
@@ -71,7 +71,9 @@ main(() => {
     return;
   }
 
-  const project = checkProject(readProject());
+  // No path check here: retrieve-source.mjs repairs sfdx-project.json after a
+  // patch run has switched branches (writing it now would block that switch).
+  const project = readProject();
   const dir = packageDir(project);
   const pkg = process.env.PACKAGE || dir.package;
   if (!pkg) throw new Error('The default package directory in sfdx-project.json has no "package". Set it to the 2GP package name.');
