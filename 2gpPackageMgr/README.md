@@ -121,13 +121,18 @@ The Connected App needs the `api`, `refresh_token` and `web` scopes and a callba
 The app compares **the source org** with **the latest package**. Your local `manifest/package.xml`
 is *not* used as the package. It is only where newly picked components get added.
 
-Every org component is in one of three states:
+Every org component is in one of four states:
 
 | State | Meaning |
 |---|---|
-| **In package** | in the latest package |
+| **In package** | in the latest package and in `manifest/package.xml` |
+| **Not in package.xml** (red) | in the latest package but missing from `manifest/package.xml`. The next 2GP build would remove it, which Salesforce blocks. Add it. Typical case: a page layout that 1GP added to the package with its object |
 | **In package.xml** | not in the package yet, but already added to `manifest/package.xml` |
 | **Not in package** | in neither: this is what is left to package |
+
+The Package Components tab lists New components, everything in the package or package.xml, and
+every component the org reports as released or beta (shipped in a package version), so nothing
+shipped can drop out of sight.
 
 ### Compare Against (setting)
 

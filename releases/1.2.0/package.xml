@@ -40,6 +40,10 @@
         <name>Flow</name>
     </types>
     <types>
+        <members>Test_Item__c-Test Item Layout</members>
+        <name>Layout</name>
+    </types>
+    <types>
         <members>testItemManager</members>
         <name>LightningComponentBundle</name>
     </types>

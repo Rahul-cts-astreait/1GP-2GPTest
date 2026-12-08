@@ -9,7 +9,9 @@
  *              is where components are added. A member of '*' wildcards the type.
  *
  * Every org component is then one of:
- *   in package   - in the baseline
+ *   in package   - in the baseline and in package.xml
+ *   missing      - in the baseline but not in package.xml: the next 2GP build
+ *                  would remove it from the package
  *   in manifest  - not in the baseline, but already added to package.xml
  *   unpackaged   - in neither: what is left to package
  *
@@ -142,9 +144,9 @@
     return !!set && set.has(fullName);
   };
 
-  /** 'package' | 'manifest' | 'unpackaged', or null while the package is loading. */
+  /** 'package' | 'missing' | 'manifest' | 'unpackaged', or null while the package is loading. */
   function packageStatus(type, fullName) {
-    if (inBaseline(type, fullName)) return 'package';
+    if (inBaseline(type, fullName)) return inManifest(type, fullName) ? 'package' : 'missing';
     if (inManifest(type, fullName)) return 'manifest';
     return baselineReady() ? 'unpackaged' : null;
   }
@@ -1116,10 +1118,16 @@
    * What this tab lists:
    *   - everything in the package or in package.xml (the Latest Release list
    *     plus anything added since) - Remove when in package.xml, else Add;
-   *   - New org components (not in a released version) - Add, then Remove once added.
+   *   - New org components (not in a released version) - Add, then Remove once added;
+   *   - released / beta org components (shipped in a package version) even
+   *     when neither the package list nor package.xml has them: a component
+   *     1GP added on its own (a page layout with its object) is otherwise
+   *     invisible, and a 2GP build without it fails.
    * Package / package.xml components missing from the org listing are listed
    * too (flagged), so nothing in the package goes unseen.
    */
+  const SHIPPED_STATES = new Set(['released', 'beta']);
+
   function packageComponentRows() {
     const type = $('aType').value;
     const wanted = (t) => !CONTAINER_TYPES.has(t) && (type === '__ALL__' || t === type);
@@ -1127,7 +1135,7 @@
     const rows = [];
     for (const r of state.orgRows) {
       if (!wanted(r.type)) continue;
-      if (!r.isNew && !inBaseline(r.type, r.fullName) && !inManifest(r.type, r.fullName)) continue;
+      if (!r.isNew && !SHIPPED_STATES.has(r.manageableState) && !inBaseline(r.type, r.fullName) && !inManifest(r.type, r.fullName)) continue;
       seen.add(rowKey(r));
       rows.push(r);
     }
@@ -1190,6 +1198,8 @@
 
   const STATUS_BADGE = {
     package: () => `<span class="badge badge-managed" title="${esc(baselineTitle())}">In package</span>`,
+    missing: () => `<span class="badge badge-orgonly" title="In the package (${esc(baselineTitle())}) but not in package.xml: ` +
+      'the next 2GP build would remove it, which Salesforce blocks. Add it to package.xml.">Not in package.xml</span>',
     manifest: () => '<span class="badge badge-wild" title="Added to package.xml, not yet in the package">In package.xml</span>',
     unpackaged: () => '<span class="badge badge-new">Not in package</span>',
   };

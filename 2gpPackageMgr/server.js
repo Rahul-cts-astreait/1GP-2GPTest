@@ -1450,6 +1450,14 @@ function baselineFor(session, source) {
   if (baselineJobs.has(key)) return baselineJobs.get(key);
   try {
     const job = JSON.parse(fs.readFileSync(baselineFile(session.user.orgId, source), 'utf8'));
+    // A package always has components. An empty "ready" result is a failed
+    // retrieve that was cached as a success (older versions did that for
+    // 2GP, when the CLI wrote under .sf/ and returned no files): ignore it,
+    // so the browser retrieves the package again.
+    if (job.status === 'ready' && !Object.keys(job.types || {}).length) {
+      fs.rmSync(baselineFile(session.user.orgId, source), { force: true });
+      return { source, status: 'none' };
+    }
     baselineJobs.set(key, job);
     // A 1GP result cached before the Package Manager list was read: read it
     // now and match it to the cached retrieve - no need to retrieve again.
@@ -2148,8 +2156,16 @@ async function retrieve2gp(step) {
 
   const types = {};
   for (const f of files || []) {
-    if (!f.type || !f.fullName) continue;
+    // Profiles come back as the package's profile settings, not as package
+    // components (the Admin profile isn't "in the package").
+    if (!f.type || !f.fullName || f.type === 'Profile') continue;
     (types[f.type] = types[f.type] || new Set()).add(f.fullName);
+  }
+  // Never report an empty package as retrieved: every component would then
+  // read "not in the package", and released ones would be hidden.
+  if (!Object.keys(types).length) {
+    throw new Error(`The retrieve of ${alias} ${latest.Version} (${latest.SubscriberPackageVersionId}) returned no components. ` +
+      'Press Retrieve Package to try again.');
   }
   return {
     package: {
