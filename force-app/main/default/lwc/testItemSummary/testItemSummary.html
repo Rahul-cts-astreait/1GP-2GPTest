@@ -1,0 +1,57 @@
+<template>
+  <lightning-card title="Test Item Summary" icon-name="standard:dashboard">
+    <lightning-button-icon
+      slot="actions"
+      icon-name="utility:refresh"
+      alternative-text="Refresh"
+      title="Refresh"
+      onclick={handleRefresh}
+    ></lightning-button-icon>
+
+    <div class="slds-is-relative slds-p-horizontal_medium">
+      <template lwc:if={isLoading}>
+        <lightning-spinner
+          alternative-text="Loading"
+          size="small"
+        ></lightning-spinner>
+      </template>
+
+      <template lwc:if={error}>
+        <div class="error-message slds-text-color_error" role="alert">
+          {error}
+        </div>
+      </template>
+      <template lwc:elseif={summary}>
+        <ul class="slds-grid slds-wrap slds-gutters_x-small">
+          <template for:each={summary} for:item="row">
+            <li
+              key={row.status}
+              class="status-tile slds-col slds-size_1-of-1 slds-medium-size_1-of-3 slds-m-bottom_small"
+            >
+              <div class="slds-box slds-box_x-small slds-text-align_center">
+                <p class="status-label slds-text-title_caps">{row.status}</p>
+                <p class="record-count slds-text-heading_large">
+                  {row.recordCount}
+                </p>
+                <p class="slds-text-body_small slds-text-color_weak">
+                  <lightning-formatted-number
+                    value={row.totalAmount}
+                    format-style="currency"
+                  ></lightning-formatted-number>
+                </p>
+              </div>
+            </li>
+          </template>
+        </ul>
+      </template>
+    </div>
+
+    <p slot="footer" class="grand-total slds-text-body_small">
+      Total: {totalCount} items,
+      <lightning-formatted-number
+        value={totalAmount}
+        format-style="currency"
+      ></lightning-formatted-number>
+    </p>
+  </lightning-card>
+</template>
