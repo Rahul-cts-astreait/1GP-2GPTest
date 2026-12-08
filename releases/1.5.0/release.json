@@ -1,0 +1,21 @@
+{
+  "package": "TEST1_2GP",
+  "version": "1.5.0",
+  "buildNumber": "1.5.0.1",
+  "subscriberPackageVersionId": "04taj000000tt5VAAQ",
+  "type": "minor",
+  "versionName": "ver 1.5.0",
+  "description": "",
+  "ancestor": "1.4.0.1",
+  "ancestorId": "04taj000000tsnlAAA",
+  "promoted": true,
+  "codeCoverage": 99,
+  "tag": "v1.5.0",
+  "branch": "main",
+  "requestId": "2026-12-08T05:54:50.188Z",
+  "requestedBy": "rahul.shinde8171.4a1bd0f49dd2@agentforce.com",
+  "builtFrom": "17f41ec59b969e1e1a253683f8cb5156ab9dc2d7",
+  "workflowRun": "https://github.com/Rahul-cts-astreait/1GP-2GPTest/actions/runs/47997971796",
+  "createdAt": "2026-12-08T05:57:57.543Z",
+  "installUrl": "https://login.salesforce.com/packaging/installPackage.apexp?p0=04taj000000tt5VAAQ"
+}
