@@ -2354,8 +2354,43 @@ async function latest2gp(step = () => {}) {
   return { alias, hub, hubArgs, latest };
 }
 
+/**
+ * The contents of a 2GP version from its release record, when the release
+ * workflow built it: releases/<X.Y.Z>/package.xml is the manifest force-app
+ * was built from, so it is exactly what the version holds. Used before
+ * `sf package version retrieve`, which is slow and can't return versions
+ * built without --generate-pkg-zip. Null when there is no matching record.
+ */
+async function recordedContents(latest) {
+  const rec = (await releaseRecords()).find((r) => r.subscriberPackageVersionId === latest.SubscriberPackageVersionId && r.hasPackageXml);
+  if (!rec) return null;
+  const types = {};
+  for (const t of await releaseComponents(rec.version)) {
+    if (t.members.includes('*')) return null; // a wildcard can't say which components; ask Salesforce instead
+    if (t.members.length) types[t.name] = [...new Set(t.members)].sort();
+  }
+  return Object.keys(types).length ? { file: `releases/${rec.version}/package.xml`, types } : null;
+}
+
 async function retrieve2gp(step) {
   const { alias, hub, latest } = await latest2gp(step);
+  const versionInfo = { id: latest.SubscriberPackageVersionId, name: latest.Name || '', number: latest.Version, releaseState: latest.IsReleased ? 'Released' : 'Beta' };
+
+  const recorded = await recordedContents(latest);
+  if (recorded) {
+    step(`Reading ${alias} ${latest.Version} from ${recorded.file}…`);
+    return {
+      package: {
+        kind: '2GP',
+        name: alias,
+        devHub: hub,
+        latestVersion: versionInfo,
+        note: `Contents of the latest 2GP package version, from ${recorded.file}: the package.xml the release workflow built it from.`,
+      },
+      types: recorded.types,
+      retrievedAt: new Date().toISOString(),
+    };
+  }
 
   // `sf package version retrieve` rewrites the project's sfdx-project.json:
   // it points the package directory at its output folder and fills the
@@ -2382,6 +2417,12 @@ async function retrieve2gp(step) {
       throw new Error(`${e.message} In the Dev Hub (${hub}), add the "Download AppExchange Package Versions" ` +
         '(DownloadPackageVersionZips) user permission via a permission set, then press Retrieve Package again.');
     }
+    if (/unretrievable|generate-pkg-zip/i.test(e.message)) {
+      const v = parseVer(latest.Version);
+      throw new Error(`Salesforce can't return the contents of ${alias} ${latest.Version}: it was built without --generate-pkg-zip ` +
+        '(the release workflow adds that flag from now on). The app reads this version from its release record instead: ' +
+        `click Pull From GitHub on the Release tab to get releases/${v ? v.join('.') : 'X.Y.Z'}/, then press Retrieve Package.`);
+    }
     throw e;
   } finally {
     fsp.rm(tmpProject, { recursive: true, force: true }).catch(() => {});
@@ -2405,7 +2446,7 @@ async function retrieve2gp(step) {
       kind: '2GP',
       name: alias,
       devHub: hub,
-      latestVersion: { id: latest.SubscriberPackageVersionId, name: latest.Name || '', number: latest.Version, releaseState: latest.IsReleased ? 'Released' : 'Beta' },
+      latestVersion: versionInfo,
       note: 'Contents of the latest 2GP package version.',
     },
     types: Object.fromEntries(Object.entries(types).map(([t, set]) => [t, [...set].sort()])),

@@ -32,8 +32,11 @@ main(() => {
   const wait = process.env.CREATE_WAIT || '120';
 
   console.log(`Creating ${plan.package} ${plan.versionNumber} in ${devhub} (this can take a while)…`);
+  // --generate-pkg-zip keeps the version's contents retrievable with
+  // `sf package version retrieve` (the Package Manager's 2GP baseline);
+  // without it Salesforce answers "the developer package zip … is unretrievable".
   const created = sf(['package', 'version', 'create', '--package', plan.package, '--installation-key-bypass',
-    '--code-coverage', '--wait', wait, '--target-dev-hub', devhub], { raw: true });
+    '--code-coverage', '--generate-pkg-zip', '--wait', wait, '--target-dev-hub', devhub], { raw: true });
   const r = created.result || {};
   if (created.status !== 0 || r.Status !== 'Success' || !r.SubscriberPackageVersionId) {
     const errors = [created.message, ...(Array.isArray(r.Error) ? r.Error : [])].filter(Boolean);

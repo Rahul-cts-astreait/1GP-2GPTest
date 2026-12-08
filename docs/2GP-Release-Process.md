@@ -372,6 +372,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | `The path ".sf/pkgmgr/v-…", specified in sfdx-project.json, does not exist`, or `sfdx-project.json points at package directory ".sf/…"` | `sf package version retrieve` ran inside the project (older Package Manager, Latest Release tab, 2GP) and rewrote `sfdx-project.json`: temp path, `"default": false`, `<set …>` placeholders | Restart the Package Manager if it was started before the fix (Node keeps running old code). Then save the release request again in the Release tab (it repairs the file) and **Commit & Push**. The fixed Package Manager runs that retrieve in a temp folder |
 | Run warning `sfdx-project.json was broken … and was repaired` | Same cause as above | Nothing to do: **Retrieve the source** repairs the file and the release commit carries the repaired file to `main` |
 | App: `Not pushed: sfdx-project.json would break the GitHub build` | Missing package path or `<set …>` placeholders | Save the release request again, then push |
+| Package Manager: `The developer package zip for this native 2GP package version is unretrievable` | The version was built without `--generate-pkg-zip` (1.4.0 was), so Salesforce can't return its contents | **Pull From GitHub** on the Release tab, then **Retrieve Package**: the app reads the version from `releases/X.Y.Z/package.xml`. The workflow now builds with `--generate-pkg-zip` |
 | `'C:\Program' is not recognized` | `sf` run from Git Bash | Use PowerShell |
 
 ---
