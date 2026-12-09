@@ -17,7 +17,8 @@
  *
  * Every add / remove is written straight to package.xml (as a delta against
  * the file on disk) and synced to the local source: added components are
- * retrieved into force-app, removed ones moved out of it. Additions are
+ * retrieved into force-app; removed ones keep their files (out of package.xml
+ * means out of the package, not out of the repo). Additions are
  * logged server side, so recent ones can be highlighted and undone.
  */
 
@@ -733,6 +734,10 @@
         if (d.notFound.length) lines.push(`<span class="muted">No local source to remove for: ${esc(d.notFound.join(', '))}</span>`);
         if (d.failed.length) lines.push(`<b>Could not remove:</b> <ul>${listOf(d.failed.map((f) => `${f.type}:${f.member} — ${f.reason}`))}</ul>`);
       }
+      if (job.keptLocal && job.keptLocal.length) {
+        lines.push(`Taken out of package.xml only: <ul>${listOf(job.keptLocal)}</ul>` +
+          '<span class="muted">Their source files stay in force-app (and in git and the org). The release workflow leaves them out of the package until you add them back.</span>');
+      }
       if (job.status === 'error') lines.unshift(`<b>Local source was not updated:</b> ${esc(job.error)}`);
 
       box.className = `msg msg-${job.status === 'done' ? 'success' : job.status === 'partial' ? 'warn' : 'error'}`;
@@ -1324,7 +1329,7 @@
     const preview = list.slice(0, 12).join('\n  ') + (n > 12 ? `\n  … and ${n - 12} more` : '');
     const notes = [
       `Remove ${n === 1 ? 'this component' : `these ${n} components`} from ${state.file}?\n\n  ${preview}`,
-      'Their local source files will also be taken out of the project (moved to 2gpPackageMgr/backups/, so this can be undone).',
+      'Their source files stay in force-app, in git and in the org. They are only left out of the next package version, until you add them back.',
     ];
     if (inPkg.length) {
       notes.push(`${inPkg.length === 1 ? 'One is' : `${inPkg.length} are`} in the current package (${baselineTitle()}). ` +

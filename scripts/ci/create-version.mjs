@@ -17,7 +17,45 @@
  * Env:   DEVHUB (default devhub), CREATE_WAIT minutes (default 120)
  */
 
-import { main, notice, readJson, setOutput, sf, summary, tmp, writeJson } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  exists, main, notice, readJson, ROOT, setOutput, sf, sourceUnits, summary, tmp, UNPACKAGED_FILE, writeJson,
+} from './lib.mjs';
+
+/**
+ * `sf package version create` packages everything in the package directory.
+ * Components that package.xml doesn't list (ci-tmp/unpackaged.json) are moved
+ * to ci-tmp/held/ for the build and put back afterwards, so they stay in the
+ * repo without going into this version. Returns the function that puts them back.
+ */
+function holdOutUnpackaged() {
+  const listFile = tmp(UNPACKAGED_FILE);
+  if (!exists(listFile)) return () => {};
+  const { packageDir, files = [] } = readJson(listFile);
+  const base = path.join(ROOT, packageDir || 'force-app', 'main', 'default');
+  const held = tmp('held');
+  const moved = [];
+  for (const rel of files) {
+    const from = path.join(base, rel);
+    if (!exists(from)) continue;
+    const to = path.join(held, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(from, to);
+    moved.push(rel);
+  }
+  if (moved.length) {
+    console.log(`Left out of this version (not in package.xml; they stay in the repo): ${sourceUnits(moved).join(', ')}`);
+  }
+  return () => {
+    for (const rel of moved) {
+      const to = path.join(base, rel);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(path.join(held, rel), to);
+    }
+    fs.rmSync(held, { recursive: true, force: true });
+  };
+}
 
 function coverageOf(report) {
   const c = report.CodeCoverage;
@@ -35,8 +73,14 @@ main(() => {
   // --generate-pkg-zip keeps the version's contents retrievable with
   // `sf package version retrieve` (the Package Manager's 2GP baseline);
   // without it Salesforce answers "the developer package zip … is unretrievable".
-  const created = sf(['package', 'version', 'create', '--package', plan.package, '--installation-key-bypass',
-    '--code-coverage', '--generate-pkg-zip', '--wait', wait, '--target-dev-hub', devhub], { raw: true });
+  const putBack = holdOutUnpackaged();
+  let created;
+  try {
+    created = sf(['package', 'version', 'create', '--package', plan.package, '--installation-key-bypass',
+      '--code-coverage', '--generate-pkg-zip', '--wait', wait, '--target-dev-hub', devhub], { raw: true });
+  } finally {
+    putBack();
+  }
   const r = created.result || {};
   if (created.status !== 0 || r.Status !== 'Success' || !r.SubscriberPackageVersionId) {
     const errors = [created.message, ...(Array.isArray(r.Error) ? r.Error : [])].filter(Boolean);

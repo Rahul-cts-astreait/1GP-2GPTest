@@ -49,6 +49,33 @@ export function copyFile(from, to) {
   fs.copyFileSync(from, to);
 }
 
+/* ------------------------------------------------------------------ *
+ * Unpackaged source: components in force-app that package.xml doesn't
+ * list. They stay in the repo (and the org); the package build leaves them
+ * out until they are added to package.xml. retrieve-source.mjs lists their
+ * files in ci-tmp/unpackaged.json, create-version.mjs moves them aside while
+ * the version is built, and record-release.mjs keeps the list with the
+ * release (a patch of that version needs it).
+ * ------------------------------------------------------------------ */
+
+export const UNPACKAGED_FILE = 'unpackaged.json';
+
+/** Folders whose components are a whole directory: lwc/<name>/… */
+const BUNDLE_DIRS = new Set(['lwc', 'aura', 'staticresources', 'experiences', 'waveTemplates', 'digitalExperiences']);
+
+/** "lwc/foo/foo.js" -> "lwc/foo" (the bundle), else null. Paths are relative to main/default. */
+export function bundleOf(rel) {
+  const parts = rel.split('/');
+  return BUNDLE_DIRS.has(parts[0]) && parts.length > 2 ? `${parts[0]}/${parts[1]}` : null;
+}
+
+/** One name per component for reports: "lwc/foo", "classes/Foo", "objects/O/fields/F". */
+export function sourceUnit(rel) {
+  return bundleOf(rel) || rel.replace(/-meta\.xml$/, '').replace(/\.[^./]+$/, '');
+}
+
+export const sourceUnits = (files) => [...new Set(files.map(sourceUnit))].sort();
+
 export const bool = (v, dflt = false) => {
   if (v === undefined || v === null || v === '') return dflt;
   if (typeof v === 'boolean') return v;

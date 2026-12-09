@@ -3,9 +3,14 @@
  * Retrieve the components a manifest lists from the source org into the
  * package directory (force-app/main/default), in source format.
  *
- *   --mode mirror   force-app becomes exactly what the org returned: files of
- *                   components no longer in the manifest are deleted. Used for
- *                   minor/major releases and the source sync.
+ *   --mode mirror   every listed component becomes exactly what the org
+ *                   returned (a file the org's copy of a bundle no longer has
+ *                   is deleted). Components the manifest doesn't list are
+ *                   NOT deleted: they stay in force-app, in git and in the
+ *                   org, and are listed in ci-tmp/unpackaged.json so the
+ *                   package build leaves them out (create-version.mjs) until
+ *                   they are added to package.xml. Used for minor/major
+ *                   releases and the source sync.
  *   --mode overlay  only the listed components' files are replaced. Parent
  *                   files a child retrieve brings back as an empty shell (an
  *                   object's .object-meta.xml for a field) are kept, and shared
@@ -25,8 +30,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  args, checkProject, CONTAINER_TYPES, repairProject, countComponents, exists, main, mdList, packageDir, readManifest, readProject,
-  ROOT, sf, summary, TMP_REL,
+  args, bundleOf, checkProject, CONTAINER_TYPES, repairProject, countComponents, exists, main, mdList, packageDir, readManifest,
+  ROOT, sf, sourceUnits, summary, tmp, TMP_REL, UNPACKAGED_FILE, writeJson,
 } from './lib.mjs';
 
 const KEEP = (rel) =>
@@ -169,13 +174,23 @@ main(() => {
   const deleted = [];
   const merged = [];
   const kept = [];
+  const unpackaged = []; // files of components the manifest doesn't list: kept, not packaged
 
   if (mode === 'mirror') {
     const incoming = new Set(walk(root));
+    const retrievedBundles = new Set([...incoming].map(bundleOf).filter(Boolean));
     for (const rel of walk(dest)) {
       if (KEEP(rel) || incoming.has(rel)) continue;
-      fs.rmSync(path.join(dest, rel));
-      deleted.push(rel);
+      const bundle = bundleOf(rel);
+      if (bundle && retrievedBundles.has(bundle)) {
+        // A file the org's copy of this listed bundle no longer has.
+        fs.rmSync(path.join(dest, rel));
+        deleted.push(rel);
+      } else {
+        // Not in the manifest: never deleted. It stays in the repo (and the
+        // org); the package build leaves it out until package.xml lists it.
+        unpackaged.push(rel);
+      }
     }
     for (const rel of incoming) {
       const to = path.join(dest, rel);
@@ -183,19 +198,7 @@ main(() => {
       put(path.join(root, rel), to);
       written.push(rel);
     }
-    // A bundle that left the package keeps only its Jest tests: drop it too.
-    for (const bundleDir of ['lwc', 'aura']) {
-      const base = path.join(dest, bundleDir);
-      if (!exists(base)) continue;
-      for (const e of fs.readdirSync(base, { withFileTypes: true })) {
-        if (!e.isDirectory()) continue;
-        const files = walk(path.join(base, e.name));
-        if (files.length && files.every((f) => KEEP(f))) {
-          fs.rmSync(path.join(base, e.name), { recursive: true, force: true });
-          deleted.push(...files.map((f) => `${bundleDir}/${e.name}/${f}`));
-        }
-      }
-    }
+    writeJson(tmp(UNPACKAGED_FILE), { packageDir: pkgDir, files: unpackaged.sort() });
   } else {
     const wantedKey = (f) => wanted.types.get(f.type)?.has(f.fullName) || wanted.types.get(f.type)?.has(decodeName(f.fullName || ''));
     const names = new Set();
@@ -229,11 +232,20 @@ main(() => {
   pruneEmptyDirs(dest, dest);
   fs.rmSync(stage, { recursive: true, force: true });
 
+  const notPackaged = sourceUnits(unpackaged);
   console.log(`Done: ${written.length} written, ${deleted.length} deleted, ${merged.length} merged, ${kept.length} kept.`);
+  if (notPackaged.length) {
+    console.log(`Not in ${manifest}, kept in ${pkgDir} and left out of the package: ${notPackaged.join(', ')}`);
+  }
   summary([
     `### Source retrieved from \`${org}\` (${mode})`,
     `${total} components from \`${manifest}\` into \`${pkgDir}/main/default\`.`,
     '',
+    ...(notPackaged.length ? [
+      `**Not in \`${manifest}\`, so not in the package (${notPackaged.length})**: kept in \`${pkgDir}\` and in the org. ` +
+        'Add them to package.xml to ship them in a later version.',
+      mdList(notPackaged), '',
+    ] : []),
     `<details><summary>${written.length} written, ${deleted.length} deleted, ${merged.length} merged, ${kept.length} kept</summary>\n`,
     '**Written**', mdList(written), '', '**Deleted**', mdList(deleted), '', '**Merged**', mdList(merged), '',
     '**Kept**', mdList(kept), '\n</details>',

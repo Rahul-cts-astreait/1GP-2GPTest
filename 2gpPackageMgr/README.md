@@ -272,13 +272,11 @@ local source. There is no setting to turn this off.
     brings back as an empty shell) is **left unchanged**;
   - shared files (`CustomLabels.labels-meta.xml`, `workflows/*.workflow-meta.xml`,
     `matchingRules/…`) get **only the new entries merged in**.
-- **Remove**: the components' files are **moved** out of the project into
-  `2gpPackageMgr/backups/source-<timestamp>/`, keeping their paths, so moving them back undoes it.
-  For labels, workflow rules/alerts/field updates/tasks and matching rules, only that entry is cut
-  from the shared file (the original file is backed up first). Removing a `CustomObject` moves
-  only its `.object-meta.xml`. Its fields are separate components.
+- **Remove**: only takes the components out of `package.xml`. Their files **stay** in `force-app`
+  (and in git and the org), so you can add them back in a later version. The release workflow
+  leaves components that `package.xml` doesn't list out of the package build, and never deletes them.
 
-A message reports progress, then exactly which files were written, merged, kept or moved. Changes
+A message reports progress, then exactly which files were written, merged or kept. Changes
 run one at a time.
 
 **Remove** works on anything listed in package.xml, including components already in the current
@@ -367,7 +365,7 @@ What the push starts:
 
 | Pushed | Workflow | What it does |
 |---|---|---|
-| `manifest/package.xml` | **Sync source from org** | Retrieves every listed component from the source org into `force-app` (removed ones are deleted) and commits it to main. |
+| `manifest/package.xml` | **Sync source from org** | Retrieves every listed component from the source org into `force-app` and commits it to main. Components not in package.xml are kept, never deleted. |
 | `manifest/release.json` | **Package release** | Minor/major: retrieves all of package.xml, checks for removed components, creates and promotes `X.Y.0`, records `releases/X.Y.0/`, tags `vX.Y.0`. Patch: branches `patch/X.Y` from tag `vX.Y.0`, retrieves only `patch.xml`'s components, creates and promotes `X.Y.Z`, tags `vX.Y.Z`, and copies the record to main. |
 
 Both workflows can also be started from GitHub's Actions tab. A request that was already released (same

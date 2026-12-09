@@ -19,8 +19,8 @@
  *      (manual Save) or as add/remove deltas applied to the file on disk
  *      (auto-save) - and scanning the local source tree.
  *   5. Keeping local source in step with those deltas: added components are
- *      retrieved into the repo (Salesforce CLI), removed ones have their files
- *      moved out of it into backups/.
+ *      retrieved into the repo (Salesforce CLI). Removed ones keep their
+ *      files: out of package.xml means out of the package, not out of the repo.
  *
  * Zero dependencies. Run with: node server.js  (or start.cmd)
  */
@@ -2582,9 +2582,12 @@ function startSourceSync(session, { added, removed }) {
   const run = async () => {
     job.status = 'running';
     try {
+      // Removed components keep their files: taking a component out of
+      // package.xml only keeps it out of the next package version. It stays
+      // in force-app, git and the org, ready to be added back later.
+      // (removeLocalSource is kept for scripts that still want the old move.)
       if (Object.keys(removed).length) {
-        job.step = 'Moving removed components out of the local source…';
-        job.deleted = await removeLocalSource(session, removed);
+        job.keptLocal = Object.entries(removed).flatMap(([t, ms]) => ms.map((m) => `${t}: ${m}`));
       }
       if (Object.keys(added).length) {
         job.step = 'Retrieving added components from the org into the local source…';

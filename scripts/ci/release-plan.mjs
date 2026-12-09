@@ -19,10 +19,11 @@
  * Env:   DEVHUB (default devhub), PACKAGE (default: sfdx-project.json)
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   args, bool, copyFile, exists, fmt3, fmt4, cmpVersion, main, notice, packageDir, parseVersion, readJson,
-  readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, writeJson, ROOT,
+  readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, UNPACKAGED_FILE, writeJson, ROOT,
 } from './lib.mjs';
 
 const TYPES = ['major', 'minor', 'patch'];
@@ -148,6 +149,13 @@ main(() => {
     copyFile(path.join(ROOT, patchManifest), tmp('patch.xml'));
     manifest = `${TMP_REL}/patch.xml`;
   }
+
+  // The base version's tag keeps components package.xml didn't list in
+  // force-app; its record lists them, so the patch build leaves them out too.
+  // (A minor/major run lists them itself, in retrieve-source.mjs.)
+  fs.rmSync(tmp(UNPACKAGED_FILE), { force: true });
+  const unpackagedRel = `releases/${ancestorVersion}/${UNPACKAGED_FILE}`;
+  if (type === 'patch' && exists(path.join(ROOT, unpackagedRel))) copyFile(path.join(ROOT, unpackagedRel), tmp(UNPACKAGED_FILE));
 
   const plan = {
     requestId,

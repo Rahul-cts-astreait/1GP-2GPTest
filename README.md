@@ -137,7 +137,7 @@ GitHub Actions
 
 | Where | What |
 |---|---|
-| `force-app/` | The packaged source, kept equal to the source org by the workflows |
+| `force-app/` | The packaged source, kept equal to the source org by the workflows, plus components not in `package.xml` yet: kept, never deleted, left out of package builds |
 | `releases/<version>/` | `package.xml` of that version, `release.json` (04t, build, ancestor, request), `CHANGES.md` |
 | tags `vX.Y.Z` | The full source of each released version |
 | branches `patch/X.Y` | Patch versions of X.Y, started from tag `vX.Y.0` |

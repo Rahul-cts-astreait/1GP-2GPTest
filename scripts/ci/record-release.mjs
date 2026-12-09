@@ -7,6 +7,8 @@
  *   patch.xml     patch only: the components this patch changed
  *   release.json  04t, build number, ancestor, request, coverage, tag, run
  *   CHANGES.md    release notes, also used for the GitHub Release
+ *   unpackaged.json  files kept in force-app that this version left out
+ *                 (not in package.xml); a patch of this version leaves them out too
  *
  * The git tag vX.Y.Z holds the full source; this folder is the index.
  *
@@ -14,7 +16,9 @@
  */
 
 import path from 'node:path';
-import { copyFile, main, mdList, readJson, ROOT, tmp, writeJson, writeText } from './lib.mjs';
+import {
+  copyFile, exists, main, mdList, readJson, ROOT, sourceUnits, tmp, UNPACKAGED_FILE, writeJson, writeText,
+} from './lib.mjs';
 
 main(() => {
   const plan = readJson(tmp('plan.json'));
@@ -77,6 +81,14 @@ main(() => {
   } else {
     lines.push(`## Added since ${plan.ancestorVersion} (${changes.added.length})`, mdList(changes.added, 1000), '');
     lines.push(`## Removed since ${plan.ancestorVersion} (${changes.removed.length})`, mdList(changes.removed, 1000), '');
+  }
+  const unpackaged = exists(tmp(UNPACKAGED_FILE)) ? readJson(tmp(UNPACKAGED_FILE)) : { files: [] };
+  if ((unpackaged.files || []).length) {
+    writeJson(path.join(dir, UNPACKAGED_FILE), unpackaged);
+    const units = sourceUnits(unpackaged.files);
+    lines.push(`## In the repo but not in this version (${units.length})`,
+      'Not in package.xml, so left out of the package. They stay in force-app and the org; add them to package.xml to ship them.',
+      '', mdList(units, 1000), '');
   }
   writeText(path.join(dir, 'CHANGES.md'), `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`);
   console.log(`Recorded releases/${plan.version}/`);

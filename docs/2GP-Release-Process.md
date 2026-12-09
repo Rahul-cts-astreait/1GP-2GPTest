@@ -36,7 +36,7 @@ flowchart LR
 
 | Workflow | Starts when | What it does |
 |---|---|---|
-| **Sync source from org** | `manifest/package.xml` is pushed to `main` | Retrieves every listed component from the source org into `force-app`, deletes files of components no longer listed, and commits the result to `main`. |
+| **Sync source from org** | `manifest/package.xml` is pushed to `main` | Retrieves every listed component from the source org into `force-app` and commits the result to `main`. Components that `package.xml` doesn't list are never deleted. |
 | **Package release** | `manifest/release.json` is pushed to `main` | Retrieves the source, checks the component changes, creates the package version, promotes it (unless the request says not to), records it under `releases/`, tags it and creates a GitHub Release. |
 
 Both workflows can also be started by hand from GitHub's **Actions** tab (section 7). They never
@@ -187,6 +187,14 @@ Notes:
   first, so the bot's commits never block your push.
 - The first sync reformats several XML files once (the org's own formatting and default tags).
   The Apex, trigger and LWC code doesn't change. After that, only real changes show.
+- **New components stay out of the package until you add them.** A class or LWC you create (in the
+  org or in `force-app`) but don't add to `package.xml` is never deleted: it stays in `force-app`, in
+  git and in the org. Each release leaves it out of the package, and lists it under "In the repo but
+  not in this version" in the release notes. Add it to `package.xml` when you want it in a version.
+  The same goes for **Remove** in the Package Manager: it only takes the component out of
+  `package.xml` and keeps its files.
+- A packaged component that uses one that isn't packaged (an LWC calling an Apex class that's
+  not in `package.xml`) makes `sf package version create` fail. Add both, or neither.
 - Changing a component in the org without adding or removing anything? Push nothing; the next
   release retrieves the latest version anyway. To refresh `force-app` earlier, run **Sync source
   from org** by hand (section 7).
@@ -232,11 +240,11 @@ For a beta nothing is committed or tagged. Its files are kept in the run's artif
    | Step | What happens |
    |---|---|
    | Plan the release | Reads `release.json`, asks the Dev Hub for released versions, picks the version number and the ancestor |
-   | Retrieve the source | Retrieves everything in `package.xml` from the source org into `force-app` |
+   | Retrieve the source | Retrieves everything in `package.xml` from the source org into `force-app`. Other components in `force-app` are kept and listed |
    | Check component changes | Lists added and removed components against the last release; stops on removals unless allowed |
    | Set the version | Writes the version number, name, description and ancestor into `sfdx-project.json` |
-   | Create and promote | `sf package version create` with code coverage, then `sf package version promote` |
-   | Record the release | Writes `releases/X.Y.0/` (package.xml, release.json, CHANGES.md) |
+   | Create and promote | `sf package version create` with code coverage, then `sf package version promote`. Components not in `package.xml` are moved aside for the build and put back after it |
+   | Record the release | Writes `releases/X.Y.0/` (package.xml, release.json, CHANGES.md, and unpackaged.json when components were left out) |
    | Commit, tag and push | Commits to `main` as `Release TEST1_2GP X.Y.0 (04t…) [skip ci]` and tags `vX.Y.0` |
    | Create the GitHub release | Release `vX.Y.0` with CHANGES.md as its notes |
 
@@ -383,7 +391,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 
 | Path | What it is |
 |---|---|
-| `force-app/` | Packaged source, kept equal to the source org by the workflows |
+| `force-app/` | Source: the packaged components (kept equal to the source org by the workflows), plus any not in `package.xml` yet, which are kept but not packaged |
 | `manifest/package.xml` | Every component in the package (Package Manager writes it) |
 | `manifest/release.json` | The current release request (Release tab writes it) |
 | `manifest/patch.xml` | Components of the current patch request |
@@ -415,10 +423,10 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | Script | What it does |
 |---|---|
 | `release-plan.mjs` | Reads the request, asks the Dev Hub for released versions, picks the version and ancestor |
-| `retrieve-source.mjs` | Retrieves a manifest from the org; `--mode mirror` (whole package) or `--mode overlay` (patch) |
+| `retrieve-source.mjs` | Retrieves a manifest from the org; `--mode mirror` (whole package, never deletes unlisted components; lists them) or `--mode overlay` (patch) |
 | `guard.mjs` | Stops removed components (minor/major) and new components (patch) |
 | `set-version.mjs` | Writes the version into `sfdx-project.json` |
-| `create-version.mjs` | Creates the version with code coverage and promotes it |
+| `create-version.mjs` | Creates the version with code coverage (components not in `package.xml` set aside meanwhile) and promotes it |
 | `record-release.mjs` | Writes `releases/X.Y.Z/` |
 | `lib.mjs` | Shared helpers |
 
