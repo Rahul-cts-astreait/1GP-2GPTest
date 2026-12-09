@@ -1,11 +1,11 @@
 {
-  "requestId": "2026-12-09T05:22:13.588Z",
+  "requestId": "2026-12-09T09:46:54.123Z",
   "requestedBy": "rahul.shinde8171.4a1bd0f49dd2@agentforce.com",
   "type": "minor",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "baseVersion": "",
   "patchManifest": "",
-  "versionName": "ver 1.9.0",
+  "versionName": "ver 1.10.0",
   "description": "",
   "promote": true,
   "allowRemovals": false

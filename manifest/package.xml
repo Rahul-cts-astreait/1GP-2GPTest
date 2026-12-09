@@ -8,6 +8,8 @@
         <members>TestItemSummaryController</members>
         <members>TestItemSummaryControllerTest</members>
         <members>TestItemTestFactory</members>
+        <members>TestItemTopItemsController</members>
+        <members>TestItemTopItemsControllerTest</members>
         <members>TestItemTriggerHandler</members>
         <members>TestItemTriggerHandlerTest</members>
         <name>ApexClass</name>
@@ -48,6 +50,7 @@
     <types>
         <members>testItemManager</members>
         <members>testItemSummary</members>
+        <members>testItemTopItems</members>
         <name>LightningComponentBundle</name>
     </types>
     <types>
