@@ -1,0 +1,12 @@
+{
+  "packageDir": "force-app",
+  "files": [
+    "classes/TestItemStatusController.cls",
+    "classes/TestItemStatusController.cls-meta.xml",
+    "classes/TestItemStatusControllerTest.cls",
+    "classes/TestItemStatusControllerTest.cls-meta.xml",
+    "lwc/testItemStatusPath/testItemStatusPath.html",
+    "lwc/testItemStatusPath/testItemStatusPath.js",
+    "lwc/testItemStatusPath/testItemStatusPath.js-meta.xml"
+  ]
+}
