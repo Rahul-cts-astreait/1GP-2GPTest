@@ -6,6 +6,7 @@
  * field-level security and sharing are enforced. Users need the
  * Test_2GP_User permission set.
  */
+//Test comment added to patch upgrade
 public with sharing class TestItemSummaryController {
   public static final String NO_STATUS = 'None';
 
