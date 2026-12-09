@@ -4,10 +4,10 @@
       "path": "force-app",
       "default": true,
       "package": "TEST1_2GP",
-      "versionName": "ver 1.8.0",
-      "versionNumber": "1.8.0.NEXT",
+      "versionName": "ver 1.9.0",
+      "versionNumber": "1.9.0.NEXT",
       "versionDescription": "",
-      "ancestorVersion": "1.7.0.1"
+      "ancestorVersion": "1.8.0.1"
     }
   ],
   "name": "Test_2GP",
