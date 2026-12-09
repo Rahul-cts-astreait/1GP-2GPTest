@@ -1,11 +1,11 @@
 {
-  "requestId": "2026-12-09T10:20:37.903Z",
+  "requestId": "2026-12-09T11:18:58.907Z",
   "requestedBy": "rahul.shinde8171.4a1bd0f49dd2@agentforce.com",
-  "type": "minor",
-  "version": "1.10.0",
-  "baseVersion": "",
-  "patchManifest": "",
-  "versionName": "ver 1.10.0",
+  "type": "patch",
+  "version": "1.6.1",
+  "baseVersion": "1.6.0",
+  "patchManifest": "manifest/patch.xml",
+  "versionName": "ver 1.6.1",
   "description": "",
   "promote": true,
   "allowRemovals": false
