@@ -66,6 +66,39 @@ public class TestItemTestFactory {
   public class TestSetupException extends Exception {
   }
 
+  /**
+   * Creates a Minimum Access user without the Test_2GP_User permission set,
+   * so USER_MODE queries on Test_Item__c fail. Its username does not match
+   * getTestUser().
+   */
+  public static User createUserWithoutAccess() {
+    Profile minimumAccess = [
+      SELECT Id
+      FROM Profile
+      WHERE Name = 'Minimum Access - Salesforce'
+      LIMIT 1
+    ];
+    User noAccessUser = new User(
+      ProfileId = minimumAccess.Id,
+      FirstName = 'No',
+      LastName = 'Access User',
+      Alias = 'noaccess',
+      Email = 'noaccess.user@example.com',
+      Username = 'noaccess.' +
+        UserInfo.getOrganizationId() +
+        String.valueOf(Datetime.now().getTime()) +
+        '@example.com',
+      EmailEncodingKey = 'UTF-8',
+      LanguageLocaleKey = 'en_US',
+      LocaleSidKey = 'en_US',
+      TimeZoneSidKey = 'America/Los_Angeles'
+    );
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      insert noAccessUser;
+    }
+    return noAccessUser;
+  }
+
   public static User getTestUser() {
     return [
       SELECT Id
