@@ -76,6 +76,32 @@ export function sourceUnit(rel) {
 
 export const sourceUnits = (files) => [...new Set(files.map(sourceUnit))].sort();
 
+/** Files that live only in the repo and never deploy (all in .forceignore): Jest tests, LWC tooling config. */
+export const localOnly = (rel) =>
+  /(^|\/)__tests__(\/|$)/.test(rel) || /(^|\/)jsconfig\.json$/.test(rel) || /(^|\/)\.eslintrc\.json$/.test(rel);
+
+export const posix = (p) => p.split(path.sep).join('/');
+
+/** Every file under dir, relative to base, with forward slashes. */
+export function walk(dir, base = dir, out = []) {
+  if (!exists(dir)) return out;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) walk(full, base, out);
+    else out.push(posix(path.relative(base, full)));
+  }
+  return out;
+}
+
+/** Removes empty folders under dir (dir itself too, unless it is stop). */
+export function pruneEmptyDirs(dir, stop) {
+  if (!exists(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) pruneEmptyDirs(path.join(dir, e.name), stop);
+  }
+  if (dir !== stop && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+}
+
 export const bool = (v, dflt = false) => {
   if (v === undefined || v === null || v === '') return dflt;
   if (typeof v === 'boolean') return v;

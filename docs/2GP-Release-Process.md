@@ -243,7 +243,7 @@ For a beta nothing is committed or tagged. Its files are kept in the run's artif
    | Retrieve the source | Retrieves everything in `package.xml` from the source org into `force-app`. Other components in `force-app` are kept and listed |
    | Check component changes | Lists added and removed components against the last release; stops on removals unless allowed |
    | Set the version | Writes the version number, name, description and ancestor into `sfdx-project.json` |
-   | Create and promote | `sf package version create` with code coverage, then `sf package version promote`. Components not in `package.xml` are moved aside for the build and put back after it |
+   | Create and promote | `sf package version create` with code coverage, then `sf package version promote`. Components not in `package.xml` are moved aside for the build and put back after it (LWC and Aura bundles as whole folders, Jest tests included) |
    | Record the release | Writes `releases/X.Y.0/` (package.xml, release.json, CHANGES.md, and unpackaged.json when components were left out) |
    | Commit, tag and push | Commits to `main` as `Release TEST1_2GP X.Y.0 (04t…) [skip ci]` and tags `vX.Y.0` |
    | Create the GitHub release | Release `vX.Y.0` with CHANGES.md as its notes |
@@ -381,6 +381,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | Run warning `sfdx-project.json was broken … and was repaired` | Same cause as above | Nothing to do: **Retrieve the source** repairs the file and the release commit carries the repaired file to `main` |
 | App: `Not pushed: sfdx-project.json would break the GitHub build` | Missing package path or `<set …>` placeholders | Save the release request again, then push |
 | Package Manager: `The developer package zip for this native 2GP package version is unretrievable` | The version was built without `--generate-pkg-zip` (1.4.0 was), so Salesforce can't return its contents | **Pull From GitHub** on the Release tab, then **Retrieve Package**: the app reads the version from `releases/X.Y.Z/package.xml`. The workflow now builds with `--generate-pkg-zip` |
+| `An object 'X' of type LightningComponentBundle was named in package.xml, but was not found in zipped directory` | X is not in `package.xml`. An older `create-version.mjs` moved only X's own files aside for the build and left its `__tests__` folder behind, so the CLI still counted `lwc/X` as a component with no files | Commit the fixed `scripts/ci/`, push, and re-run the failed **Package release** run (or save a new release request). Nothing was created, and X stays in the repo |
 | `'C:\Program' is not recognized` | `sf` run from Git Bash | Use PowerShell |
 
 ---

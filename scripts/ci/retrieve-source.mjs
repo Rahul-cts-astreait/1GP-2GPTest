@@ -30,12 +30,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  args, bundleOf, checkProject, CONTAINER_TYPES, repairProject, countComponents, exists, main, mdList, packageDir, readManifest,
-  ROOT, sf, sourceUnits, summary, tmp, TMP_REL, UNPACKAGED_FILE, writeJson,
+  args, bundleOf, checkProject, CONTAINER_TYPES, repairProject, countComponents, exists, localOnly, main, mdList, packageDir,
+  posix, pruneEmptyDirs, readManifest, ROOT, sf, sourceUnits, summary, tmp, TMP_REL, UNPACKAGED_FILE, walk, writeJson,
 } from './lib.mjs';
 
-const KEEP = (rel) =>
-  /(^|\/)__tests__(\/|$)/.test(rel) || /(^|\/)jsconfig\.json$/.test(rel) || /(^|\/)\.eslintrc\.json$/.test(rel);
+const KEEP = localOnly;
 
 /** Components stored as entries inside a shared file. Mirrors server.js. */
 const CHILD_TAGS = {
@@ -51,25 +50,6 @@ const entryName = (block) => ((block.match(/<fullName>([\s\S]*?)<\/fullName>/) |
 const decodeName = (n) => {
   try { return decodeURIComponent(n); } catch { return n; }
 };
-const posix = (p) => p.split(path.sep).join('/');
-
-function walk(dir, base = dir, out = []) {
-  if (!exists(dir)) return out;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) walk(full, base, out);
-    else out.push(posix(path.relative(base, full)));
-  }
-  return out;
-}
-
-function pruneEmptyDirs(dir, stop) {
-  if (!exists(dir)) return;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) pruneEmptyDirs(path.join(dir, e.name), stop);
-  }
-  if (dir !== stop && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
-}
 
 const sameBytes = (a, b) => exists(b) && Buffer.compare(fs.readFileSync(a), fs.readFileSync(b)) === 0;
 

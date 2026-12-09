@@ -20,38 +20,72 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  exists, main, notice, readJson, ROOT, setOutput, sf, sourceUnits, summary, tmp, UNPACKAGED_FILE, writeJson,
+  bundleOf, exists, localOnly, main, notice, packageDir, pruneEmptyDirs, readJson, readProject, ROOT, setOutput, sf, sourceUnits,
+  summary, tmp, UNPACKAGED_FILE, walk, writeJson,
 } from './lib.mjs';
+
+/** Bundle folders (lwc/foo, aura/bar) holding nothing but Jest tests or tooling config. */
+function localOnlyBundles(base) {
+  const out = [];
+  for (const kind of ['lwc', 'aura']) {
+    const dir = path.join(base, kind);
+    if (!exists(dir)) continue;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name === '__tests__') continue;
+      const files = walk(path.join(dir, e.name));
+      if (files.every(localOnly)) out.push(`${kind}/${e.name}`);
+    }
+  }
+  return out;
+}
 
 /**
  * `sf package version create` packages everything in the package directory.
  * Components that package.xml doesn't list (ci-tmp/unpackaged.json) are moved
  * to ci-tmp/held/ for the build and put back afterwards, so they stay in the
  * repo without going into this version. Returns the function that puts them back.
+ *
+ * A bundle (lwc/foo) moves as one folder, Jest tests included. The CLI treats
+ * any lwc/<name> folder as a component, even one with only __tests__ in it
+ * (forceignored), and then names it in the version's package.xml with no files:
+ * "An object 'foo' of type LightningComponentBundle was named in package.xml,
+ * but was not found in zipped directory". For the same reason a bundle folder
+ * that holds nothing but tests is held out too, and folders the moves leave
+ * empty are removed.
  */
 function holdOutUnpackaged() {
   const listFile = tmp(UNPACKAGED_FILE);
-  if (!exists(listFile)) return () => {};
-  const { packageDir, files = [] } = readJson(listFile);
-  const base = path.join(ROOT, packageDir || 'force-app', 'main', 'default');
+  const list = exists(listFile) ? readJson(listFile) : {};
+  const base = path.join(ROOT, list.packageDir || packageDir(readProject()).path, 'main', 'default');
+  const units = new Set((list.files || []).map((rel) => bundleOf(rel) || rel));
+  const testsOnly = localOnlyBundles(base).filter((u) => !units.has(u));
+  testsOnly.forEach((u) => units.add(u));
+
   const held = tmp('held');
+  fs.rmSync(held, { recursive: true, force: true });
   const moved = [];
-  for (const rel of files) {
-    const from = path.join(base, rel);
+  for (const unit of [...units].sort()) {
+    const from = path.join(base, unit);
     if (!exists(from)) continue;
-    const to = path.join(held, rel);
+    const to = path.join(held, unit);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.renameSync(from, to);
-    moved.push(rel);
+    moved.push(unit);
   }
-  if (moved.length) {
-    console.log(`Left out of this version (not in package.xml; they stay in the repo): ${sourceUnits(moved).join(', ')}`);
-  }
+  if (moved.length) pruneEmptyDirs(base, base);
+
+  const left = sourceUnits(moved.filter((u) => !testsOnly.includes(u)));
+  if (left.length) console.log(`Left out of this version (not in package.xml; they stay in the repo): ${left.join(', ')}`);
+  const tests = moved.filter((u) => testsOnly.includes(u));
+  if (tests.length) console.log(`Left out of this version (only Jest tests or config, no component files): ${tests.join(', ')}`);
+
   return () => {
-    for (const rel of moved) {
-      const to = path.join(base, rel);
+    for (const unit of moved) {
+      const from = path.join(held, unit);
+      const to = path.join(base, unit);
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.renameSync(path.join(held, rel), to);
+      if (exists(to)) fs.cpSync(from, to, { recursive: true, force: false });
+      else fs.renameSync(from, to);
     }
     fs.rmSync(held, { recursive: true, force: true });
   };
