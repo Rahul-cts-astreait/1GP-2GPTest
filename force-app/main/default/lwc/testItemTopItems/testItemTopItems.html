@@ -1,0 +1,70 @@
+<template>
+  <lightning-card title="Top Test Items" icon-name="standard:performance">
+    <lightning-button-icon
+      slot="actions"
+      icon-name="utility:refresh"
+      alternative-text="Refresh"
+      title="Refresh"
+      onclick={handleRefresh}
+    ></lightning-button-icon>
+
+    <div class="slds-is-relative slds-p-horizontal_medium">
+      <template lwc:if={isLoading}>
+        <lightning-spinner
+          alternative-text="Loading"
+          size="small"
+        ></lightning-spinner>
+      </template>
+
+      <template lwc:if={error}>
+        <div class="error-message slds-text-color_error" role="alert">
+          {error}
+        </div>
+      </template>
+      <template lwc:elseif={hasItems}>
+        <ol class="slds-has-dividers_bottom-space">
+          <template for:each={items} for:item="item">
+            <li key={item.recordId} class="top-item slds-item">
+              <div
+                class="slds-grid slds-grid_vertical-align-center slds-gutters_x-small"
+              >
+                <div class="slds-col slds-shrink-none">
+                  <span class="rank slds-badge slds-badge_inverse"
+                    >{item.rank}</span
+                  >
+                </div>
+                <div class="slds-col slds-grow slds-truncate">
+                  <lightning-button
+                    class="item-name"
+                    variant="base"
+                    label={item.name}
+                    title={item.name}
+                    data-id={item.recordId}
+                    onclick={handleOpenRecord}
+                  ></lightning-button>
+                  <p
+                    class="item-status slds-text-body_small slds-text-color_weak"
+                  >
+                    {item.status}
+                  </p>
+                </div>
+                <div class="slds-col slds-shrink-none slds-text-align_right">
+                  <lightning-formatted-number
+                    class="item-total"
+                    value={item.totalAmount}
+                    format-style="currency"
+                  ></lightning-formatted-number>
+                </div>
+              </div>
+            </li>
+          </template>
+        </ol>
+      </template>
+      <template lwc:elseif={items}>
+        <p class="empty-message slds-text-color_weak slds-p-vertical_small">
+          No Test Items yet.
+        </p>
+      </template>
+    </div>
+  </lightning-card>
+</template>
