@@ -297,42 +297,6 @@
 
     <div class="pb">
       <div class="pbHeader">
-        <h3 class="pbTitle">Latest Build on GitHub</h3>
-        <div class="pbButtons">
-          <button class="btn btnPrimary" id="btnGitPull" hidden>Pull From GitHub</button>
-          <button class="btn" id="btnRunRefresh">Refresh</button>
-        </div>
-      </div>
-      <div class="pbBody" id="relRun"><span class="muted">&hellip;</span></div>
-    </div>
-
-    <div class="pb">
-      <div class="pbHeader">
-        <h3 class="pbTitle">Released Versions <span class="count" id="relCount"></span></h3>
-        <div class="pbButtons">
-          <button class="btn" id="btnRelRefresh">Refresh</button>
-        </div>
-      </div>
-      <div class="pbBody flush">
-        <table class="list">
-          <thead>
-            <tr>
-              <th>Version</th>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Subscriber Package Version</th>
-              <th>Released</th>
-              <th>Date</th>
-            </tr>
-          </thead>
-          <tbody id="relVersionsBody"></tbody>
-        </table>
-        <div class="empty" id="relVersionsEmpty" hidden>No versions recorded under <code>releases/</code> yet.</div>
-      </div>
-    </div>
-
-    <div class="pb">
-      <div class="pbHeader">
         <h3 class="pbTitle">New Release Request</h3>
         <div class="pbButtons">
           <button class="btn btnPrimary" id="btnRelSave">Save Release Request</button>
@@ -399,8 +363,7 @@
         <div class="empty" id="relPatchEmpty" hidden>No components match.</div>
       </div>
     </div>
-
-    <div class="pb">
+       <div class="pb">
       <div class="pbHeader">
         <h3 class="pbTitle">Push to GitHub</h3>
         <div class="pbButtons">
@@ -429,6 +392,43 @@
         <div class="empty" id="gitFilesEmpty" hidden>No changes to commit.</div>
       </div>
     </div>
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Latest Build on GitHub</h3>
+        <div class="pbButtons">
+          <button class="btn btnPrimary" id="btnGitPull" hidden>Pull From GitHub</button>
+          <button class="btn" id="btnRunRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="pbBody" id="relRun"><span class="muted">&hellip;</span></div>
+    </div>
+
+    <div class="pb">
+      <div class="pbHeader">
+        <h3 class="pbTitle">Released Versions <span class="count" id="relCount"></span></h3>
+        <div class="pbButtons">
+          <button class="btn" id="btnRelRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="pbBody flush">
+        <table class="list">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Subscriber Package Version</th>
+              <th>Released</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody id="relVersionsBody"></tbody>
+        </table>
+        <div class="empty" id="relVersionsEmpty" hidden>No versions recorded under <code>releases/</code> yet.</div>
+      </div>
+    </div>
+
+  
 
   </div>
 
