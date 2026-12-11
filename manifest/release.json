@@ -1,12 +1,20 @@
 {
-  "requestId": "2026-12-09T11:18:58.907Z",
+  "requestId": "2026-12-11T13:41:58.152Z",
   "requestedBy": "rahul.shinde8171.4a1bd0f49dd2@agentforce.com",
-  "type": "patch",
-  "version": "1.6.1",
-  "baseVersion": "1.6.0",
-  "patchManifest": "manifest/patch.xml",
-  "versionName": "ver 1.6.1",
+  "type": "minor",
+  "version": "1.11.0",
+  "baseVersion": "",
+  "patchManifest": "",
+  "versionName": "ver 1.11.0",
   "description": "",
   "promote": true,
-  "allowRemovals": false
+  "allowRemovals": false,
+  "installationKey": {
+    "alg": "aes-256-gcm",
+    "kdf": "scrypt",
+    "salt": "r0cmDkAVvJvpdj/2bvLCJg==",
+    "iv": "kC3vhg39PL04p0Ev",
+    "tag": "E+K0EoZ+BT8RiwYC4X8dDw==",
+    "data": "VoGmxLe9ehI="
+  }
 }
