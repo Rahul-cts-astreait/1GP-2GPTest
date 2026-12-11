@@ -97,6 +97,14 @@ const DEFAULT_CONFIG = {
   // variable, else no token: fine for a public repository (60 requests an
   // hour); a private one needs a token that can read Actions.
   githubToken: '',
+  // Release tab Password (the 2GP installation key). The password is never
+  // written to the repo in clear: release.json holds it encrypted with this
+  // secret, and the Package release workflow decrypts it with the same value,
+  // stored as the GitHub repository secret PACKAGE_KEY_SECRET. Blank = the
+  // PKGMGR_RELEASE_KEY_SECRET environment variable; with neither, a request
+  // with a password is refused. Any long random string, e.g. from
+  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  releaseKeySecret: '',
   // Where / sends you: 'production', 'sandbox', or 'custom' with defaultDomain
   // set to your My Domain host.
   defaultEnv: 'production',
@@ -977,18 +985,17 @@ const api = {
     return { version: q.version, types };
   },
 
-  /** Write manifest/release.json (and manifest/patch.xml for a patch). */
-  async 'POST /api/release'(session, q, body) {
-    return saveReleaseRequest(session, body || {});
+  /**
+   * Submit Release Request: write manifest/release.json (and manifest/patch.xml
+   * for a patch), then commit manifest/, force-app/ and sfdx-project.json and
+   * push them to main, which starts the Package release workflow.
+   */
+  async 'POST /api/release/submit'(session, q, body) {
+    return submitRelease(session, body || {});
   },
 
   async 'GET /api/git/status'() {
     return gitStatus();
-  },
-
-  /** Commit manifest/, force-app/ and sfdx-project.json, then push to main. */
-  async 'POST /api/git/push'(session, q, body) {
-    return gitPush(body || {});
   },
 
   /** Pull main from GitHub (the release records the workflow commits). */
@@ -1016,6 +1023,62 @@ const RELEASE_FILE = 'manifest/release.json';
 const PATCH_FILE = 'manifest/patch.xml';
 const RELEASE_TYPES = ['major', 'minor', 'patch'];
 const PUSH_PATHS = ['manifest', 'force-app', 'sfdx-project.json'];
+
+/* ---------- Package password (2GP installation key) ---------- *
+ * release.json is pushed to GitHub, so the password goes in encrypted:
+ * AES-256-GCM with a key derived (scrypt) from releaseKeySecret. CI holds
+ * the same secret as PACKAGE_KEY_SECRET, and decryptInstallationKey in
+ * scripts/ci/lib.mjs reverses this. Keep the two in step.
+ */
+const KEY_SECRET_NAME = 'PACKAGE_KEY_SECRET';
+const releaseKeySecret = () => CONFIG.releaseKeySecret || process.env.PKGMGR_RELEASE_KEY_SECRET || '';
+
+function encryptInstallationKey(plain, secret) {
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', crypto.scryptSync(secret, salt, 32), iv);
+  const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return {
+    alg: 'aes-256-gcm',
+    kdf: 'scrypt',
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  };
+}
+
+/**
+ * Whether the workflow on GitHub's main can use a password. An older one
+ * ignores it and would build the version without one. Needs origin/main
+ * fetched (behindOrigin does that).
+ */
+async function ciSupportsPassword() {
+  const [script, workflow] = await Promise.all([
+    runGit(['show', 'origin/main:scripts/ci/create-version.mjs']),
+    runGit(['show', 'origin/main:.github/workflows/package-release.yml']),
+  ]);
+  return script.code === 0 && script.out.includes('decryptInstallationKey') &&
+    workflow.code === 0 && workflow.out.includes(`secrets.${KEY_SECRET_NAME}`);
+}
+
+/** The checked password, or '' for none. Throws when it can't be used. */
+async function checkInstallationKey(value) {
+  const password = typeof value === 'string' ? value : '';
+  if (!password) return '';
+  if (/[\u0000-\u001f\u007f]/.test(password)) throw new Error('The password can\'t contain line breaks or control characters.');
+  if (password !== password.trim()) throw new Error('The password can\'t start or end with a space.');
+  if (!releaseKeySecret()) {
+    throw new Error('A password needs a one-time setup, so it can be sent to GitHub encrypted: set "releaseKeySecret" in ' +
+      `2gpPackageMgr/config.json (or PKGMGR_RELEASE_KEY_SECRET) to a long random string, add the same value as the GitHub ` +
+      `repository secret ${KEY_SECRET_NAME}, and restart the Package Manager. Or leave the password blank.`);
+  }
+  if (!(await ciSupportsPassword())) {
+    throw new Error('The Package release workflow on GitHub\'s main doesn\'t support passwords yet, so it would build the ' +
+      'version without one. Commit and push scripts/ci/ and .github/workflows/package-release.yml first, or leave the password blank.');
+  }
+  return password;
+}
 
 /** "1.3.0" or "1.3.0.2" -> [1, 3, 0]; anything else -> null. */
 const parseVer = (s) => {
@@ -1265,6 +1328,8 @@ async function releaseInfo() {
     request,
     requestStatus: !request ? 'none' : request.invalid ? 'invalid' : done ? `released as ${done.version}` : 'pending',
     files: { request: RELEASE_FILE, patch: PATCH_FILE },
+    passwordReady: !!releaseKeySecret(),
+    passwordSecret: KEY_SECRET_NAME,
   };
 }
 
@@ -1281,6 +1346,7 @@ async function saveReleaseRequest(session, body) {
     throw new Error(`GitHub has ${behind} commit(s) on main that this repo doesn't, such as the record of a finished release. ` +
       'Click Pull From GitHub first, so the version number is worked out from every release.');
   }
+  const password = await checkInstallationKey(body.installationKey);
 
   // sfdx-project.json is pushed with the request, and the build reads it.
   const repaired = await repairProjectFile();
@@ -1298,6 +1364,8 @@ async function saveReleaseRequest(session, body) {
     description: String(body.description || '').trim().slice(0, 4000),
     promote: body.promote !== false,
     allowRemovals: false,
+    // Encrypted (see encryptInstallationKey); null = no password.
+    installationKey: password ? encryptInstallationKey(password, releaseKeySecret()) : null,
   };
 
   let patch = null;
@@ -1349,7 +1417,34 @@ async function saveReleaseRequest(session, body) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   await fsp.writeFile(file, `${JSON.stringify(request, null, 2)}\n`, 'utf8');
   const project = await writeProjectVersion(plan);
-  return { file: RELEASE_FILE, request, patch, project: { ...project, repaired }, info: await releaseInfo() };
+  return { file: RELEASE_FILE, request, patch, project: { ...project, repaired } };
+}
+
+/**
+ * Submit Release Request: save the request, then commit and push it (with
+ * package.xml, force-app and sfdx-project.json) to main in one step.
+ */
+async function submitRelease(session, body) {
+  if (body.confirmRelease !== true) throw new Error('Submitting starts a release. Confirm it first.');
+  const message = String(body.message || '').trim();
+  if (message.length > 500) throw new Error('Keep the commit message under 500 characters.');
+  // Check what the push needs before anything is written.
+  const status = await gitStatus();
+  if (!status.repo) throw new Error(status.error);
+  if (status.branch !== 'main') throw new Error(`The release workflows run on main, but the repo is on "${status.branch}". Switch to main first.`);
+
+  const saved = await saveReleaseRequest(session, body);
+  const q = saved.request;
+  let push;
+  try {
+    push = await gitPush({
+      message: message || `Request ${q.type} release ${q.version}${q.baseVersion ? ` (patch of ${q.baseVersion})` : ''}`,
+      confirmRelease: true,
+    });
+  } catch (e) {
+    throw new Error(`The release request was saved to ${RELEASE_FILE} but not pushed, so nothing is being built: ${e.message}`);
+  }
+  return { ...saved, push, info: await releaseInfo() };
 }
 
 /* ------------------------------------------------------------------ *
@@ -1428,7 +1523,7 @@ async function gitPush(body) {
   const problems = await projectProblems();
   if (problems.length) {
     throw new Error(`Not pushed: ${PROJECT_FILE} would break the GitHub build (${problems.join('; ')}). ` +
-      'Save the release request again to rewrite the version settings.');
+      'Submit the release request again to rewrite the version settings.');
   }
   if (status.releaseChanged && status.request && !status.request.invalid && body.confirmRelease !== true) {
     throw new Error('This push starts a release. Confirm it first.');
@@ -1448,7 +1543,7 @@ async function gitPush(body) {
     if (pull.code !== 0) {
       await runGit(['rebase', '--abort']);
       throw new Error(`${committed.length ? 'Committed locally, but ' : ''}pulling main failed, so nothing was pushed: ` +
-        `${(pull.err || pull.out).trim()} Resolve it with git, then press Commit & Push again.`);
+        `${(pull.err || pull.out).trim()} Resolve it with git, then submit the release request again.`);
     }
     const push = await runGit(['push', 'origin', 'HEAD:main']);
     if (push.code !== 0) throw new Error(`${committed.length ? 'Committed locally, but ' : ''}the push failed: ${(push.err || push.out).trim()}`);

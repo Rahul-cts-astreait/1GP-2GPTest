@@ -22,8 +22,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  args, bool, copyFile, exists, fmt3, fmt4, cmpVersion, main, notice, packageDir, parseVersion, readJson,
-  readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, UNPACKAGED_FILE, writeJson, ROOT,
+  args, bool, copyFile, decryptInstallationKey, exists, fmt3, fmt4, cmpVersion, main, mask, notice, packageDir, parseVersion,
+  readJson, readProject, releaseRecords, sameXYZ, setOutput, sf, summary, tmp, TMP_REL, UNPACKAGED_FILE, writeJson, ROOT,
 } from './lib.mjs';
 
 const TYPES = ['major', 'minor', 'patch'];
@@ -62,16 +62,22 @@ main(() => {
   if (wantVersion && !parseVersion(wantVersion)) throw new Error(`"version" must look like 1.3.0 (got "${wantVersion}").`);
   const promote = bool(req.promote, true);
   const allowRemovals = bool(req.allowRemovals, false);
+  // Package password: encrypted in the request (never in a dispatch input).
+  const installationKey = !fromDispatch && req.installationKey ? req.installationKey : null;
 
   // ---- already built? (re-run of the same push, or a reverted request) ----
   const records = releaseRecords();
   const done = records.find((r) => r.requestId && r.requestId === requestId);
   if (done) {
     setOutput('skip', 'true');
-    notice(`Request ${requestId} was already released as ${done.version} (${done.subscriberPackageVersionId}). Save a new request to build again.`, 'Nothing to do');
+    notice(`Request ${requestId} was already released as ${done.version} (${done.subscriberPackageVersionId}). Submit a new request to build again.`, 'Nothing to do');
     summary(`### Nothing to do\nRequest \`${requestId}\` was already released as **${done.version}** (\`${done.subscriberPackageVersionId}\`).`);
     return;
   }
+
+  // Decrypt the password now only to stop before anything is built when the
+  // secret is missing or wrong; create-version.mjs decrypts it where it's used.
+  if (installationKey) mask(decryptInstallationKey(installationKey));
 
   // No path check here: retrieve-source.mjs repairs sfdx-project.json after a
   // patch run has switched branches (writing it now would block that switch).
@@ -179,6 +185,7 @@ main(() => {
     manifest,
     promote,
     allowRemovals,
+    installationKey, // still encrypted: plan.json is kept as a run artifact
     plannedAt: new Date().toISOString(),
   };
   writeJson(tmp('plan.json'), plan);
@@ -201,5 +208,6 @@ main(() => {
     `| Source manifest | \`${type === 'patch' ? (req.patchManifest || 'manifest/patch.xml') : manifest}\` |`,
     `| Promote to Released | ${promote ? '**yes** (cannot be undone)' : 'no, beta only'} |`,
     `| Allow removals | ${allowRemovals ? 'yes' : 'no'} |`,
+    `| Password (installation key) | ${installationKey ? 'yes' : 'no'} |`,
   ].join('\n'));
 });

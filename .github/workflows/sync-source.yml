@@ -1,7 +1,7 @@
 # Keeps force-app equal to the source org for everything in manifest/package.xml.
 #
 # Runs when manifest/package.xml is pushed to main (the Package Manager's
-# "Push to GitHub"), or from the Actions tab. Retrieves every listed
+# "Submit Release Request"), or from the Actions tab. Retrieves every listed
 # component from the source org, replaces force-app with it (components no
 # longer listed are deleted), and commits the result back to main.
 #

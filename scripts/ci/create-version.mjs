@@ -3,7 +3,9 @@
  * Build the package version from the current source, then promote it when the
  * plan says so.
  *
- *   sf package version create --code-coverage --installation-key-bypass
+ *   sf package version create --code-coverage
+ *        --installation-key <password>  (the request's password, decrypted with PACKAGE_KEY_SECRET)
+ *        or --installation-key-bypass   (no password)
  *   sf package version report  (build number, code coverage)
  *   sf package version promote (only if plan.promote; cannot be undone)
  *
@@ -14,14 +16,15 @@
  * Writes ci-tmp/build.json and the step outputs id, buildNumber, promoted.
  *
  * Usage: node scripts/ci/create-version.mjs
- * Env:   DEVHUB (default devhub), CREATE_WAIT minutes (default 120)
+ * Env:   DEVHUB (default devhub), CREATE_WAIT minutes (default 120),
+ *        PACKAGE_KEY_SECRET (only for a request with a password)
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  bundleOf, exists, localOnly, main, notice, packageDir, pruneEmptyDirs, readJson, readProject, ROOT, setOutput, sf, sourceUnits,
-  summary, tmp, UNPACKAGED_FILE, walk, writeJson,
+  bundleOf, decryptInstallationKey, exists, localOnly, main, mask, notice, packageDir, pruneEmptyDirs, readJson, readProject, ROOT,
+  setOutput, sf, sourceUnits, summary, tmp, UNPACKAGED_FILE, walk, writeJson,
 } from './lib.mjs';
 
 /** Bundle folders (lwc/foo, aura/bar) holding nothing but Jest tests or tooling config. */
@@ -102,6 +105,11 @@ main(() => {
   const plan = readJson(tmp('plan.json'));
   const devhub = process.env.DEVHUB || 'devhub';
   const wait = process.env.CREATE_WAIT || '120';
+  // Installers of a version with a password must enter it. Masked so the
+  // CLI can't echo it into the log; plan.json holds it encrypted only.
+  const password = plan.installationKey ? decryptInstallationKey(plan.installationKey) : '';
+  mask(password);
+  const keyArgs = password ? ['--installation-key', password] : ['--installation-key-bypass'];
 
   console.log(`Creating ${plan.package} ${plan.versionNumber} in ${devhub} (this can take a while)…`);
   // --generate-pkg-zip keeps the version's contents retrievable with
@@ -110,7 +118,7 @@ main(() => {
   const putBack = holdOutUnpackaged();
   let created;
   try {
-    created = sf(['package', 'version', 'create', '--package', plan.package, '--installation-key-bypass',
+    created = sf(['package', 'version', 'create', '--package', plan.package, ...keyArgs,
       '--code-coverage', '--generate-pkg-zip', '--wait', wait, '--target-dev-hub', devhub], { raw: true });
   } finally {
     putBack();
@@ -126,7 +134,7 @@ main(() => {
   const report = sf(['package', 'version', 'report', '--package', id, '--target-dev-hub', devhub, '--verbose']) || {};
   const coverage = coverageOf(report);
   const buildNumber = report.Version || plan.versionNumber;
-  console.log(`Created ${buildNumber} (${id}), Apex coverage ${coverage ?? 'n/a'}%.`);
+  console.log(`Created ${buildNumber} (${id}), Apex coverage ${coverage ?? 'n/a'}%${password ? ', password protected' : ''}.`);
   notice(`${plan.package} ${buildNumber} (${id}) created. Apex code coverage ${coverage ?? 'n/a'}%.`, 'Package version created');
 
   let promoted = false;
@@ -149,6 +157,7 @@ main(() => {
     codeCoverage: coverage,
     hasPassedCodeCoverageCheck: report.HasPassedCodeCoverageCheck ?? null,
     promoted,
+    passwordProtected: !!password,
     createdAt: new Date().toISOString(),
   };
   writeJson(tmp('build.json'), build);
@@ -160,6 +169,7 @@ main(() => {
     `### ${plan.package} ${buildNumber} ${promoted ? 'released' : 'built (beta)'}`,
     `- Subscriber package version: \`${id}\``,
     `- Apex code coverage: ${coverage ?? 'n/a'}%`,
+    `- Password (installation key): ${password ? 'yes, installers must enter it' : 'no'}`,
     `- Install: https://login.salesforce.com/packaging/installPackage.apexp?p0=${id}`,
     promoted ? '' : '- Beta only: nothing is committed or tagged. Delete it with `sf package version delete --package ' + id + '`.',
   ].join('\n'));

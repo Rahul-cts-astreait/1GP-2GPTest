@@ -1,9 +1,12 @@
 /* 2GP Package Manager - Release tab.
  *
- * Writes the release request the GitHub "Package release" workflow acts on:
- *   manifest/release.json  type (minor / major / patch), version, name, promote …
+ * Submit Release Request writes the request the GitHub "Package release"
+ * workflow acts on:
+ *   manifest/release.json  type (minor / major / patch), version, name, promote,
+ *                          password (encrypted by the server) …
  *   manifest/patch.xml     patch only: the components to refresh from the org
- * and commits + pushes manifest/, force-app/ and sfdx-project.json to main.
+ * then commits manifest/, force-app/ and sfdx-project.json and pushes them to
+ * main, in one step (POST /api/release/submit).
  *
  * Released versions come from releases/<version>/release.json, which the
  * workflow writes after each release. Uses window.PkgMgr from app.js (api,
@@ -29,6 +32,7 @@
     git: null,            // GET /api/git/status
     run: null,            // GET /api/release/run
     runTimer: null,
+    submitting: false,
   };
   const RUN_POLL_MS = 15000;
 
@@ -37,7 +41,8 @@
   const esc = (s) => pm().esc(s);
   const key = (type, member) => `${type}|${member}`;
   const relType = () => (document.querySelector('input[name="relType"]:checked') || {}).value || 'minor';
-  const fmtDate = (s) => {
+  /** The 1GP-style name of a request's promote setting. */
+  const statusLabel = (promote) => (promote === false ? 'Managed - Beta' : 'Managed - Released');  const fmtDate = (s) => {
     if (!s) return '';
     const d = new Date(s);
     return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleString();
@@ -152,7 +157,8 @@
     ];
     if (q && !q.invalid) {
       rows.push(['Request', `<b>${esc(q.type)}</b> ${esc(q.version || '(next)')}${q.baseVersion ? ` patching ${esc(q.baseVersion)}` : ''}` +
-        ` &middot; promote: ${q.promote === false ? 'no (beta)' : 'yes'}${q.requestedBy ? ` &middot; by ${esc(q.requestedBy)}` : ''}`]);
+        ` &middot; ${esc(statusLabel(q.promote))}${q.installationKey ? ' &middot; password' : ''}` +
+        `${q.requestedBy ? ` &middot; by ${esc(q.requestedBy)}` : ''}`]);
     }
     if (rec) {
       rows.push(['Version', `<b>${esc(rec.package)} ${esc(rec.buildNumber || rec.version)}</b>${rec.versionName ? ` (${esc(rec.versionName)})` : ''}` +
@@ -222,7 +228,8 @@
 
     $('relVersionsBody').innerHTML = info.records.map((r) => `
       <tr>
-        <td><b>${esc(r.version)}</b>${r.buildNumber ? ` <span class="muted">(${esc(r.buildNumber)})</span>` : ''}</td>
+        <td><b>${esc(r.version)}</b>${r.buildNumber ? ` <span class="muted">(${esc(r.buildNumber)})</span>` : ''}${r.passwordProtected
+          ? ' <span class="badge badge-managed" title="Installers must enter the password">password</span>' : ''}</td>
         <td>${esc(r.versionName || '')}</td>
         <td>${esc(r.type || '')}</td>
         <td class="mono">${r.installUrl
@@ -246,7 +253,8 @@
         `<b>${esc(q.type)}</b> ${esc(q.version || (v ? `(next: ${v})` : ''))}` +
         `${q.baseVersion ? ` patching ${esc(q.baseVersion)}` : ''}` +
         `${q.versionName ? ` &middot; ${esc(q.versionName)}` : ''}` +
-        ` &middot; promote: <b>${q.promote === false ? 'no (beta)' : 'yes'}</b>` +
+        ` &middot; <b>${esc(statusLabel(q.promote))}</b>` +
+        `${q.installationKey ? ' &middot; password' : ''}` +
         ` &middot; saved ${esc(fmtDate(q.requestId))}${q.requestedBy ? ` by ${esc(q.requestedBy)}` : ''}` +
         ` &middot; <span class="badge ${done ? 'badge-managed' : 'badge-new'}">${esc(info.requestStatus)}</span>`;
     }
@@ -263,9 +271,23 @@
     $('relProjectProblems').hidden = !problems.length;
     $('relProjectProblems').innerHTML = problems.length
       ? `<span><b>${esc(p.file || 'sfdx-project.json')} would break the GitHub build:</b> ${problems.map(esc).join('; ')}. ` +
-        'Save the release request again: that puts the path back to force-app and rewrites the version settings. ' +
-        'Commit &amp; Push refuses until it is fixed.</span>'
+        'Submitting the release request fixes it: that puts the path back to force-app and rewrites the version settings ' +
+        'before anything is pushed.</span>'
       : '';
+
+    // Password: needs the shared secret that encrypts it for GitHub.
+    const ready = !!info.passwordReady;
+    for (const id of ['relPassword', 'relPassword2']) {
+      $(id).disabled = !ready;
+      if (!ready) $(id).value = '';
+    }
+    $('relPasswordHint').innerHTML = ready
+      ? 'Optional. Anyone installing this version must enter it (the 2GP installation key). Leave blank for no password. ' +
+        'It goes to GitHub encrypted, never in clear.'
+      : 'Needs a one-time setup: put a long random string in <code>"releaseKeySecret"</code> in ' +
+        '<code>2gpPackageMgr/config.json</code>, add the same value as the GitHub repository secret ' +
+        `<code>${esc(info.passwordSecret || 'PACKAGE_KEY_SECRET')}</code>, and restart the Package Manager. ` +
+        'Until then versions are built without a password.';
 
     // Only released versions with a recorded component list can be patched.
     const sel = $('relBase');
@@ -284,12 +306,14 @@
     const patch = type === 'patch';
     $('relBaseRow').hidden = !patch;
     $('relPatchBlock').hidden = !patch;
-    $('relAllowRemovalsLabel').hidden = patch;
+    $('relAllowRemovalsRow').hidden = patch;
 
     const next = expectedVersion(type, '', $('relBase').value);
     $('relNextHint').textContent = next ? `blank = ${next}` : '';
     $('relVersion').placeholder = next || 'next';
     $('relName').placeholder = next ? `ver ${next}` : '';
+    renderPromote();
+    renderMessageHint();
 
     const removed = R.info.removedSinceLatest || [];
     const box = $('relRemovals');
@@ -302,6 +326,24 @@
         (removed.length > 30 ? `<br>… and ${removed.length - 30} more` : '') + '</span>';
     }
     if (patch) loadBase();
+  }
+
+  function renderPromote() {
+    $('relPromoteHint').textContent = $('relPromote').value === 'beta'
+      ? 'Test build: can\'t be installed in production orgs, and can be deleted.'
+      : 'Promoted to Released: can\'t be undone or deleted.';
+  }
+
+  /** The commit message used when the box is left blank. */
+  function defaultMessage() {
+    const type = relType();
+    const base = type === 'patch' ? $('relBase').value : '';
+    const v = expectedVersion(type, $('relVersion').value.trim(), base);
+    return `Request ${type} release${v ? ` ${v}` : ''}${base ? ` (patch of ${base})` : ''}`;
+  }
+
+  function renderMessageHint() {
+    $('gitMessage').placeholder = `${defaultMessage()} (blank = this)`;
   }
 
   /* ---------------------------------------------------------------- *
@@ -397,21 +439,41 @@
   }
 
   /* ---------------------------------------------------------------- *
-   * Save the request
+   * Submit the request: save it, then commit + push it to main
    * ---------------------------------------------------------------- */
 
-  async function save() {
+  async function refreshInfo() {
+    try {
+      R.info = await pm().api('/api/release');
+      renderInfo();
+    } catch { /* the next load shows it */ }
+  }
+
+  async function submit() {
     const type = relType();
+    const released = $('relPromote').value !== 'beta';
+    const password = $('relPassword').value;
+    const fail = (text) => pm().message('error', text, true);
+
+    if (password !== $('relPassword2').value) return fail('The passwords don\'t match. Enter the same password in Password and Confirm Password.');
+    const g = R.git;
+    if (!g) return fail('Still reading the repository status. Try again in a moment.');
+    if (!g.repo) return fail(esc(g.error || 'This folder is not a git repository, so the request can\'t be pushed.'));
+    if (g.branch !== 'main') return fail(`The release workflows run on main, but the repo is on "${esc(g.branch)}". Switch to main first.`);
+
     const body = {
       type,
       version: $('relVersion').value.trim(),
       versionName: $('relName').value.trim(),
       description: $('relDescription').value.trim(),
-      promote: $('relPromote').checked,
+      promote: released,
       allowRemovals: type !== 'patch' && $('relAllowRemovals').checked,
+      installationKey: password,
     };
     if (type === 'patch') {
       body.baseVersion = $('relBase').value;
+      if (!body.baseVersion) return fail('Pick the released version to patch.');
+      if (!R.selection.size) return fail('Tick at least one component to patch.');
       const components = {};
       for (const k of R.selection) {
         const i = k.indexOf('|');
@@ -419,36 +481,64 @@
       }
       body.components = components;
     }
-    if (R.info && R.info.requestStatus === 'pending' &&
-      !confirm('A release request that has not been built yet is already saved. Replace it?')) return;
 
-    const btn = $('btnRelSave');
-    btn.disabled = true;
+    const v = expectedVersion(type, body.version, body.baseVersion) || 'the next version';
+    const pkg = (R.info && R.info.package) || 'the package';
+    const lines = [
+      `Submit a ${type} release of ${pkg} ${v}${body.baseVersion ? ` (patch of ${body.baseVersion})` : ''}?`,
+      '',
+      'This saves the request, commits it with package.xml, force-app and sfdx-project.json, ' +
+        `and pushes it to GitHub (${g.branch}), which starts the build.`,
+      '',
+      released
+        ? 'Managed - Released: the version is PROMOTED to Released. A released version can\'t be deleted or changed afterwards.'
+        : 'Managed - Beta: a test build, not promoted. Nothing is committed or tagged for it.',
+    ];
+    if (password) lines.push('', 'Password: anyone installing this version must enter it.');
+    if (R.info && R.info.requestStatus === 'pending') lines.push('', 'It replaces the saved request that has not been built yet.');
+    if (!confirm(lines.join('\n'))) return;
+
+    body.message = $('gitMessage').value.trim();
+    body.confirmRelease = true;
+
+    R.submitting = true;
+    $('btnRelSubmit').disabled = true;
+    const busy = pm().message('info', '<span class="spinner">Saving the release request, committing and pushing…</span>');
     try {
-      const res = await pm().api('/api/release', { method: 'POST', body: JSON.stringify(body) });
+      const res = await pm().api('/api/release/submit', { method: 'POST', body: JSON.stringify(body) });
+      busy.remove();
       R.info = res.info;
       renderInfo();
-      const v = expectedVersion(res.request.type, res.request.version, res.request.baseVersion);
+      const q = res.request;
       const pj = res.project || {};
+      const p = res.push || {};
       pm().message('success',
-        `Release request saved to <code>${esc(res.file)}</code>` +
-        (res.patch ? ` and ${res.patch.count} component(s) to <code>${esc(res.patch.file)}</code>` : '') +
-        (pj.versionNumber ? `. <code>${esc(pj.file)}</code> now builds <b>${esc(pj.versionNumber)}</b> ` +
-          `(${esc(pj.versionName)}) on ancestor <b>${esc(pj.ancestorVersion)}</b>` : '') +
-        ((pj.repaired || []).length ? `; repaired: ${esc(pj.repaired.join(', '))}` : '') +
-        `. Nothing is built until you <b>Commit &amp; Push</b> it.`, true);
-      $('gitMessage').value = `Request ${res.request.type} release ${v}`.trim() +
-        (res.request.baseVersion ? ` (patch of ${res.request.baseVersion})` : '');
+        `<b>Release request submitted:</b> ${esc(q.type)} ${esc(q.version)}${q.baseVersion ? ` (patch of ${esc(q.baseVersion)})` : ''}, ` +
+        `${esc(statusLabel(q.promote))}${q.installationKey ? ', with a password' : ''}` +
+        (res.patch ? `, ${esc(res.patch.count)} component(s) in <code>${esc(res.patch.file)}</code>` : '') + '. ' +
+        (pj.versionNumber ? `<code>${esc(pj.file)}</code> builds <b>${esc(pj.versionNumber)}</b> on ancestor <b>${esc(pj.ancestorVersion)}</b>. ` : '') +
+        ((pj.repaired || []).length ? `Repaired: ${esc(pj.repaired.join(', '))}. ` : '') +
+        `Pushed <code>${esc(p.head)}</code>. The <b>Package release</b> workflow is starting` +
+        (p.syncRequested ? ' (package.xml changed too, so <b>Sync source from org</b> runs as well)' : '') +
+        (p.actionsUrl ? `: <a href="${esc(p.actionsUrl)}" target="_blank" rel="noopener">watch it in GitHub Actions</a>.` : '.'));
+      $('gitMessage').value = '';
+      $('relPassword').value = '';
+      $('relPassword2').value = '';
+      setTimeout(loadRun, 3000); // follow the run it starts
       await loadGit();
     } catch (e) {
+      busy.remove();
       pm().message('error', esc(e.message));
+      // It may have been saved (or committed) before the push failed.
+      await Promise.all([loadGit(), refreshInfo()]);
     } finally {
-      btn.disabled = false;
+      R.submitting = false;
+      renderGit();
     }
   }
 
   /* ---------------------------------------------------------------- *
-   * Git status + push
+   * Git status
    * ---------------------------------------------------------------- */
 
   async function loadGit() {
@@ -462,12 +552,14 @@
 
   function renderGit() {
     const g = R.git;
+    const submitBtn = $('btnRelSubmit');
     if (!g || !g.repo) {
       $('gitRemote').textContent = (g && g.error) || 'Not a git repository';
       $('gitBranch').textContent = '';
       $('gitFilesBody').innerHTML = '';
       $('gitFilesEmpty').hidden = false;
-      $('btnGitPush').disabled = true;
+      submitBtn.disabled = true;
+      submitBtn.title = 'The request is pushed to GitHub, and this folder is not a git repository';
       return;
     }
     $('gitRemote').innerHTML = g.actionsUrl
@@ -485,58 +577,12 @@
       return `<tr><td class="mono">${esc(f.status)}</td><td class="mono">${esc(f.path)}${note}</td></tr>`;
     }).join('');
     $('gitFilesEmpty').hidden = g.files.length > 0;
-    $('gitFilesEmpty').textContent = g.ahead ? 'No uncommitted changes; local commits are waiting to be pushed.' : 'No changes to commit.';
-    $('btnGitPush').disabled = (!g.files.length && !g.ahead) || g.branch !== 'main';
+    $('gitFilesEmpty').textContent = g.ahead
+      ? `No uncommitted changes; ${g.ahead} local commit(s) will be pushed with the request.`
+      : 'No other changes. Submit Release Request commits the request (manifest/release.json) and sfdx-project.json.';
+    submitBtn.disabled = R.submitting || g.branch !== 'main';
+    submitBtn.title = g.branch !== 'main' ? 'The release workflows run on main: switch to main first' : '';
     renderRun(); // the Pull button follows the behind count
-    if (!$('gitMessage').value) {
-      $('gitMessage').value = g.releaseChanged ? 'Request package release' : 'Update package.xml from the Package Manager';
-    }
-  }
-
-  async function push() {
-    const g = R.git;
-    if (!g || !g.repo) return;
-    const message = $('gitMessage').value.trim();
-    if (!message) { pm().message('warn', 'Enter a commit message first.', true); return; }
-
-    let confirmRelease = false;
-    const q = g.request;
-    if (g.releaseChanged && q && !q.invalid) {
-      const v = expectedVersion(q.type, q.version, q.baseVersion) || 'the next version';
-      const pkg = (R.info && R.info.package) || 'the package';
-      const what = `${q.type} release ${pkg} ${v}${q.baseVersion ? ` (patch of ${q.baseVersion})` : ''}`;
-      const text = q.promote === false
-        ? `This push starts a ${what} as a BETA build (not promoted).\n\nContinue?`
-        : `This push starts a ${what} and PROMOTES it to Released.\n\nA released version can't be deleted or changed afterwards.\n\nContinue?`;
-      if (!confirm(text)) return;
-      confirmRelease = true;
-    } else if (!confirm(`Commit ${g.files.length} file(s) and push to ${g.branch}?`)) {
-      return;
-    }
-
-    const btn = $('btnGitPush');
-    btn.disabled = true;
-    const busy = pm().message('info', '<span class="spinner">Committing and pushing…</span>');
-    try {
-      const res = await pm().api('/api/git/push', { method: 'POST', body: JSON.stringify({ message, confirmRelease }) });
-      busy.remove();
-      const started = res.releaseRequested ? 'The <b>Package release</b> workflow is starting'
-        : res.syncRequested ? 'The <b>Sync source from org</b> workflow is starting' : '';
-      pm().message('success',
-        `Pushed <code>${esc(res.head)}</code>.` +
-        (started ? ` ${started}` : '') +
-        (res.actionsUrl ? `: <a href="${esc(res.actionsUrl)}" target="_blank" rel="noopener">watch it in GitHub Actions</a>.` : (started ? '.' : '')));
-      $('gitMessage').value = '';
-      if (res.releaseRequested) setTimeout(loadRun, 3000); // follow the run it starts
-      await Promise.all([loadGit(), (async () => { R.info = await pm().api('/api/release'); renderInfo(); })()]);
-    } catch (e) {
-      busy.remove();
-      pm().message('error', esc(e.message));
-      loadGit();
-    } finally {
-      btn.disabled = false;
-      renderGit();
-    }
   }
 
   /* ---------------------------------------------------------------- *
@@ -548,7 +594,9 @@
     document.querySelectorAll('input[name="relType"]').forEach((r) => { r.onchange = renderType; });
     $('relBase').onchange = renderType;
     $('btnRelRefresh').onclick = load;
-    $('btnRelSave').onclick = save;
+    $('btnRelSubmit').onclick = submit;
+    $('relPromote').onchange = renderPromote;
+    $('relVersion').oninput = renderMessageHint;
     $('relPatchType').onchange = renderPatch;
     $('relPatchSearch').oninput = renderPatch;
     $('relPatchChangedOnly').onchange = renderPatch;
@@ -564,7 +612,6 @@
     $('btnGitRefresh').onclick = loadGit;
     $('btnRunRefresh').onclick = loadRun;
     $('btnGitPull').onclick = pull;
-    $('btnGitPush').onclick = push;
   }
 
   window.PkgMgrRelease = {

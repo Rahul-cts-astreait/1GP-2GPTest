@@ -288,23 +288,24 @@
     </div>
 
     <div class="msg msg-info">
-      <span><b>Save Release Request</b> writes <code>manifest/release.json</code> (and, for a patch,
-      <code>manifest/patch.xml</code>). <b>Commit &amp; Push</b> sends it to GitHub with package.xml and force-app,
-      which starts the <b>Package release</b> workflow: it retrieves the source from the org, builds the 2GP version
-      and, when <b>Promote</b> is ticked, releases it. A released version can't be deleted. Pushing
-      <code>package.xml</code> alone only refreshes force-app from the org.</span>
+      <span><b>Submit Release Request</b> writes <code>manifest/release.json</code> (and, for a patch,
+      <code>manifest/patch.xml</code>), commits it with package.xml, force-app and sfdx-project.json, and pushes it
+      to GitHub. That starts the <b>Package release</b> workflow: it retrieves the source from the org, builds the
+      2GP version and, for <b>Managed - Released</b>, promotes it. A released version can't be deleted.</span>
     </div>
 
     <div class="pb">
       <div class="pbHeader">
         <h3 class="pbTitle">New Release Request</h3>
         <div class="pbButtons">
-          <button class="btn btnPrimary" id="btnRelSave">Save Release Request</button>
+          <button class="btn" id="btnGitRefresh" title="Read the git status and changed files again">Refresh</button>
+          <button class="btn btnPrimary" id="btnRelSubmit">Submit Release Request</button>
         </div>
       </div>
       <div class="pbBody">
         <div class="msg msg-error" id="relProjectProblems" hidden></div>
-        <table class="detail">
+        <table class="detail detail-form">
+          <colgroup><col class="c-lbl"><col class="c-val"><col class="c-lbl"><col></colgroup>
           <tr><td class="lbl">Current Request</td>
               <td class="val" colspan="3" id="relCurrent">&hellip;</td></tr>
           <tr><td class="lbl">sfdx-project.json</td>
@@ -323,15 +324,53 @@
                 <span class="muted">A patch can only change components already in this version.</span></td></tr>
           <tr><td class="lbl">Version Name</td>
               <td class="val"><input type="text" id="relName" size="30" maxlength="255"></td>
-              <td class="lbl">Options</td>
+              <td class="lbl">Release Status</td>
               <td class="val">
-                <label class="chk-label"><input type="checkbox" id="relPromote" checked> Promote to Released (can't be undone)</label><br>
-                <label class="chk-label" id="relAllowRemovalsLabel"><input type="checkbox" id="relAllowRemovals"> Allow removing components</label>
-              </td></tr>
+                <select id="relPromote">
+                  <option value="released" selected>Managed - Released</option>
+                  <option value="beta">Managed - Beta</option>
+                </select>
+                <span class="muted" id="relPromoteHint"></span></td></tr>
+          <tr id="relAllowRemovalsRow"><td class="lbl">Options</td>
+              <td class="val" colspan="3"><label class="chk-label"><input type="checkbox" id="relAllowRemovals"> Allow removing components</label></td></tr>
           <tr><td class="lbl">Description</td>
               <td class="val" colspan="3"><textarea id="relDescription" rows="3" style="width:100%;font-family:inherit;font-size:12px"></textarea></td></tr>
         </table>
         <div id="relRemovals" class="msg msg-warn" hidden></div>
+      </div>
+      <div class="pbBody">
+        <table class="detail detail-form">
+          <colgroup><col class="c-lbl"><col class="c-val"><col class="c-lbl"><col></colgroup>
+          <tr><td class="lbl">Password</td>
+              <td class="val"><input type="password" id="relPassword" size="30" autocomplete="new-password"></td>
+              <td class="lbl">Confirm Password</td>
+              <td class="val"><input type="password" id="relPassword2" size="30" autocomplete="new-password"></td></tr>
+          <tr><td class="lbl"></td>
+              <td class="val muted" colspan="3" id="relPasswordHint">Optional. Anyone installing this version must enter it.</td></tr>
+        </table>
+      </div>
+      <div class="pbBody">
+        <table class="detail detail-form">
+          <colgroup><col class="c-lbl"><col class="c-val"><col class="c-lbl"><col></colgroup>
+          <tr><td class="lbl">Repository</td>
+              <td class="val mono" colspan="3" id="gitRemote">&hellip;</td></tr>
+          <tr><td class="lbl">Branch</td>
+              <td class="val" colspan="3" id="gitBranch">&hellip;</td></tr>
+          <tr><td class="lbl">Commit Message</td>
+              <td class="val" colspan="3"><input type="text" id="gitMessage" maxlength="500" style="width:100%"></td></tr>
+        </table>
+      </div>
+      <div class="pbBody flush">
+        <table class="list">
+          <thead>
+            <tr>
+              <th style="width:1%">Change</th>
+              <th>File (committed with the request: manifest/, force-app/ and sfdx-project.json)</th>
+            </tr>
+          </thead>
+          <tbody id="gitFilesBody"></tbody>
+        </table>
+        <div class="empty" id="gitFilesEmpty" hidden>No changes to commit.</div>
       </div>
     </div>
 
@@ -363,35 +402,7 @@
         <div class="empty" id="relPatchEmpty" hidden>No components match.</div>
       </div>
     </div>
-       <div class="pb">
-      <div class="pbHeader">
-        <h3 class="pbTitle">Push to GitHub</h3>
-        <div class="pbButtons">
-          <button class="btn" id="btnGitRefresh">Refresh</button>
-          <button class="btn btnPrimary" id="btnGitPush" disabled>Commit &amp; Push</button>
-        </div>
-      </div>
-      <div class="pbBody">
-        <table class="detail">
-          <tr><td class="lbl">Repository</td><td class="val mono" id="gitRemote">&hellip;</td>
-              <td class="lbl">Branch</td><td class="val" id="gitBranch">&hellip;</td></tr>
-          <tr><td class="lbl">Commit Message</td>
-              <td class="val" colspan="3"><input type="text" id="gitMessage" maxlength="500" style="width:100%"></td></tr>
-        </table>
-      </div>
-      <div class="pbBody flush">
-        <table class="list">
-          <thead>
-            <tr>
-              <th style="width:1%">Change</th>
-              <th>File (only manifest/, force-app/ and sfdx-project.json are committed)</th>
-            </tr>
-          </thead>
-          <tbody id="gitFilesBody"></tbody>
-        </table>
-        <div class="empty" id="gitFilesEmpty" hidden>No changes to commit.</div>
-      </div>
-    </div>
+
     <div class="pb">
       <div class="pbHeader">
         <h3 class="pbTitle">Latest Build on GitHub</h3>

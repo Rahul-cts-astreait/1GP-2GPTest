@@ -26,8 +26,8 @@ Two things are pushed to GitHub, and each starts a workflow:
 flowchart LR
   PM[2GP Package Manager<br/>local app] -->|Add / Remove| PX[manifest/package.xml]
   PM -->|Release tab| RJ[manifest/release.json<br/>+ manifest/patch.xml]
-  PX -->|Commit & Push| GH[(GitHub main)]
-  RJ -->|Commit & Push| GH
+  PX -->|Submit Release Request| GH[(GitHub main)]
+  RJ -->|Submit Release Request| GH
   GH -->|package.xml changed| SYNC[Sync source from org<br/>sync-source.yml]
   GH -->|release.json changed| REL[Package release<br/>package-release.yml]
   SYNC -->|retrieve, commit| FA[force-app on main]
@@ -142,7 +142,22 @@ packages that passed security review
 ([Patch Versions for 2GP](https://developer.salesforce.com/docs/platform/pkg2-dev/guide/sfdx-dev-dev2gp-create-patch-version.html)).
 Until then, patch builds fail at `sf package version create`. Minor and major releases don't need it.
 
-### 2.6 Setup checklist
+### 2.6 Package passwords (only if you need them)
+
+A version can have a password (2GP installation key): anyone installing it must enter it. The
+Release tab's **Password** section sets it. `release.json` is pushed to GitHub, so the password goes
+in encrypted, with a secret that the app and the workflow share:
+
+1. Make a long random string. In PowerShell:
+   `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+2. Put it in `2gpPackageMgr/config.json` (gitignored) as `"releaseKeySecret"`, or in the
+   `PKGMGR_RELEASE_KEY_SECRET` environment variable, and restart the Package Manager.
+3. Add the same value as the repository secret **`PACKAGE_KEY_SECRET`** (as in section 2.3).
+
+Until then the password fields are greyed out. The app also refuses a password while the workflow
+on `main` is older than this feature, because an older one would build the version without it.
+
+### 2.7 Setup checklist
 
 - [ ] Pipeline files committed and pushed
 - [ ] Tag `v1.2.0` pushed
@@ -150,6 +165,7 @@ Until then, patch builds fail at `sf package version create`. Minor and major re
 - [ ] Secret `SF_DEVHUB_AUTH_URL` added
 - [ ] Workflow permissions set to **Read and write**
 - [ ] (Patches only) Partner Support case raised
+- [ ] (Passwords only) `releaseKeySecret` and secret `PACKAGE_KEY_SECRET` set to the same value
 
 ---
 
@@ -176,15 +192,19 @@ Run `sf` commands from **PowerShell**. From Git Bash on this machine they fail w
 1. Make the change in the source org (new class, field, flow …).
 2. In the Package Manager, open **Package Components** and use **Add** (or **Remove**).
    `manifest/package.xml` is saved and `force-app` is updated on your computer straight away.
-3. Open the **Release** tab. Under **Push to GitHub**, check the files listed, enter a commit
-   message and click **Commit & Push**.
-4. GitHub runs **Sync source from org**. It retrieves everything in `package.xml` from the org and
-   commits `force-app` to `main` as `Sync force-app from source org [skip ci]`.
+3. The change goes to GitHub with your next release: **Submit Release Request** (section 5) commits
+   `manifest/`, `force-app/` and `sfdx-project.json` with the request. The file list at the bottom of
+   **New Release Request** (below the password) shows what it will commit. The release retrieves everything in
+   `package.xml` from the org anyway.
+4. When `package.xml` is part of that push, GitHub also runs **Sync source from org**. It retrieves
+   everything in `package.xml` from the org and commits `force-app` to `main` as
+   `Sync force-app from source org [skip ci]`. To push a `package.xml` change without a release,
+   commit and push `manifest/` and `force-app/` with git yourself.
 
 Notes:
 
-- **Commit & Push** commits only `manifest/`, `force-app/` and `sfdx-project.json`. It pulls `main`
-  first, so the bot's commits never block your push.
+- **Submit Release Request** commits only `manifest/`, `force-app/` and `sfdx-project.json`. It pulls
+  `main` first, so the bot's commits never block your push.
 - The first sync reformats several XML files once (the org's own formatting and default tags).
   The Apex, trigger and LWC code doesn't change. After that, only real changes show.
 - **New components stay out of the package until you add them.** A class or LWC you create (in the
@@ -210,8 +230,8 @@ For the very first release, build a **beta** to check the whole flow. A beta can
 1. **Release** tab → **New Release Request**:
    - **Release Type:** Minor
    - **Version:** leave blank (the hint shows `blank = 1.3.0`)
-   - **Promote to Released:** **untick**
-2. Click **Save Release Request**, then **Commit & Push**, and confirm.
+   - **Release Status:** **Managed - Beta**
+2. Click **Submit Release Request** and confirm.
 3. Watch the run on GitHub (**Actions** → **Package release**). It ends with the beta's `04t…` id.
 4. Install it in a test org (section 8), check it, then delete it:
    `sf package version delete -p 04t… -v Test2GPHub`
@@ -228,14 +248,17 @@ For a beta nothing is committed or tagged. Its files are kept in the run's artif
    | Version | Blank for the next number, or your own `X.Y.0` above the last release |
    | Version Name | Optional. Blank = `ver X.Y.Z` |
    | Description | What changed. Goes into the version and the release notes |
-   | Promote to Released | **Ticked**. Released versions can't be deleted |
+   | Release Status | **Managed - Released**. Released versions can't be deleted. **Managed - Beta** builds a test version |
    | Allow removing components | Only if components of the last release were removed on purpose |
+   | Password, Confirm Password | Optional (section 2.6). Anyone installing the version must enter it |
 
-2. Click **Save Release Request**. The app writes `manifest/release.json` and puts the version into
-   `sfdx-project.json` (section 5.3). If components of the last release are missing from `package.xml`,
-   it refuses and lists them.
-3. Click **Commit & Push**. A dialog names the version that will be released. Click **OK**.
-4. GitHub runs **Package release**:
+   Below the password, **Commit Message** is optional: blank uses the one shown in grey. The list
+   under it shows the files that will be committed (**Refresh** reads them again).
+2. Click **Submit Release Request**. A dialog names the version and says whether it will be
+   released. Click **OK**. The app writes `manifest/release.json`, puts the version into
+   `sfdx-project.json` (section 5.3), then commits and pushes. If components of the last release are
+   missing from `package.xml`, it refuses and lists them, and nothing is pushed.
+3. GitHub runs **Package release**:
 
    | Step | What happens |
    |---|---|
@@ -248,7 +271,7 @@ For a beta nothing is committed or tagged. Its files are kept in the run's artif
    | Commit, tag and push | Commits to `main` as `Release TEST1_2GP X.Y.0 (04t…) [skip ci]` and tags `vX.Y.0` |
    | Create the GitHub release | Release `vX.Y.0` with CHANGES.md as its notes |
 
-5. When it finishes you have:
+4. When it finishes you have:
    - the version in the Dev Hub, released, with its install link;
    - tag `vX.Y.0` holding its full source;
    - `releases/X.Y.0/` on `main`, listed on the Release tab under **Released Versions**;
@@ -256,9 +279,9 @@ For a beta nothing is committed or tagged. Its files are kept in the run's artif
 
 Apex code coverage must be at least 75%, or the version is created but not promoted.
 
-### 5.3 What Save Release Request writes into sfdx-project.json
+### 5.3 What Submit Release Request writes into sfdx-project.json
 
-Saving a request sets the version keys on the `force-app` package directory, so the file you push
+Submitting a request sets the version keys on the `force-app` package directory, so the file you push
 says exactly what will be built. The Release tab shows them in the **sfdx-project.json** row.
 
 | Release | `versionNumber` | `ancestorVersion` | Example (last release 1.2.0, build 1.2.0.1) |
@@ -273,9 +296,9 @@ says exactly what will be built. The Release tab shows them in the **sfdx-projec
 release commit wasn't pulled), the workflow stops at **Plan the release** instead of building another
 number. The workflow writes the same keys again before it creates the version.
 
-Saving also repairs the package directory `path` if it points at a folder that doesn't exist (it goes
-back to `force-app`). **Commit & Push** refuses to push a `sfdx-project.json` with a missing path or
-`<set …>` placeholders.
+Submitting also repairs the package directory `path` if it points at a folder that doesn't exist (it
+goes back to `force-app`), and refuses to push a `sfdx-project.json` with a missing path or `<set …>`
+placeholders.
 
 ---
 
@@ -291,10 +314,9 @@ It needs Salesforce enablement (section 2.5).
    - **Version:** blank for the next patch (for example `1.3.1`)
 3. Under **Components To Patch**, tick the components to include. Use **Changed in the org since the
    base version only** to see what was modified after that release.
-4. **Save Release Request**. The ticked components go into `manifest/patch.xml`. Components that
-   aren't in the base version can't be ticked or saved.
-5. **Commit & Push**, and confirm.
-6. GitHub runs **Package release** as a patch:
+4. **Submit Release Request**, and confirm. The ticked components go into `manifest/patch.xml`.
+   Components that aren't in the base version can't be ticked or saved.
+5. GitHub runs **Package release** as a patch:
    - switches to branch `patch/X.Y`, creating it from tag `vX.Y.0` the first time;
    - retrieves **only** the components in `patch.xml` and replaces just their files;
    - checks that every patched component is in the base version;
@@ -337,7 +359,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
     the error, for example the Salesforce error from `sf package version create`.
 
   After a release, click **Pull From GitHub**. That brings the record the workflow committed into
-  your repo, and **Save Release Request** refuses until you do, so the next number counts every release.
+  your repo, and **Submit Release Request** refuses until you do, so the next number counts every release.
   The panel reads the GitHub API without a token, which is fine for a public repository (60 requests an
   hour). A private repository needs `"githubToken"` in `2gpPackageMgr/config.json` (or a
   `GITHUB_TOKEN` environment variable) with read access to Actions.
@@ -369,20 +391,24 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | `The retrieve from source is incomplete` … `Not returned` | A component in `package.xml` was deleted or renamed in the org | Remove or rename it in the Package Manager, push again |
 | `component(s) in X.Y.Z are missing from manifest/package.xml` | `package.xml` dropped components of the last release | Add them back, or tick **Allow removing components** if intended |
 | `A patch can't add components` | `patch.xml` has a component the base version doesn't | Release it in the next minor version |
-| `can't be promoted: Apex code coverage is …` | Coverage under 75% | Add Apex tests, save a new release request |
+| `can't be promoted: Apex code coverage is …` | Coverage under 75% | Add Apex tests, submit a new release request |
 | `Tag vX.Y.0 not found` | The base version of a patch has no tag | `git tag vX.Y.0 <commit> && git push origin vX.Y.0` |
 | Patch create fails with a patch-versioning error | Patch versions not enabled | Partner Support case (section 2.5) |
-| `Nothing to do. Request … was already released` | The same `release.json` was pushed or re-run again | Save a new request in the Release tab |
+| `Nothing to do. Request … was already released` | The same `release.json` was pushed or re-run again | Submit a new request in the Release tab |
 | `releases/X.Y.Z/package.xml is missing` | No record for the ancestor version | Add `releases/X.Y.Z/package.xml` and `release.json` for it |
 | App: `pulling main failed, so nothing was pushed` | Your commit conflicts with a bot commit | In a terminal: `git status`, resolve or `git rebase --abort`, then push again |
-| App: **Commit & Push** greyed out, `the workflows run on main` | The repo is on another branch | `git checkout main` |
+| App: **Submit Release Request** greyed out, `the workflows run on main` | The repo is on another branch | `git checkout main` |
 | `… is released, but the release commit could not be pushed` | `main` changed during the release | Download the run's artifact, add its `releases/X.Y.Z/` and `sfdx-project.json` to `main`, and tag `vX.Y.Z` by hand |
-| `The path ".sf/pkgmgr/v-…", specified in sfdx-project.json, does not exist`, or `sfdx-project.json points at package directory ".sf/…"` | `sf package version retrieve` ran inside the project (older Package Manager, Latest Release tab, 2GP) and rewrote `sfdx-project.json`: temp path, `"default": false`, `<set …>` placeholders | Restart the Package Manager if it was started before the fix (Node keeps running old code). Then save the release request again in the Release tab (it repairs the file) and **Commit & Push**. The fixed Package Manager runs that retrieve in a temp folder |
+| `The path ".sf/pkgmgr/v-…", specified in sfdx-project.json, does not exist`, or `sfdx-project.json points at package directory ".sf/…"` | `sf package version retrieve` ran inside the project (older Package Manager, Latest Release tab, 2GP) and rewrote `sfdx-project.json`: temp path, `"default": false`, `<set …>` placeholders | Restart the Package Manager if it was started before the fix (Node keeps running old code). Then submit the release request again in the Release tab (it repairs the file before it pushes). The fixed Package Manager runs that retrieve in a temp folder |
 | Run warning `sfdx-project.json was broken … and was repaired` | Same cause as above | Nothing to do: **Retrieve the source** repairs the file and the release commit carries the repaired file to `main` |
-| App: `Not pushed: sfdx-project.json would break the GitHub build` | Missing package path or `<set …>` placeholders | Save the release request again, then push |
+| App: `Not pushed: sfdx-project.json would break the GitHub build` | Missing package path or `<set …>` placeholders | Submit the release request again |
 | Package Manager: `The developer package zip for this native 2GP package version is unretrievable` | The version was built without `--generate-pkg-zip` (1.4.0 was), so Salesforce can't return its contents | **Pull From GitHub** on the Release tab, then **Retrieve Package**: the app reads the version from `releases/X.Y.Z/package.xml`. The workflow now builds with `--generate-pkg-zip` |
 | `An object 'X' of type LightningComponentBundle was named in package.xml, but was not found in zipped directory` | X is not in `package.xml`. An older `create-version.mjs` moved only X's own files aside for the build and left its `__tests__` folder behind, so the CLI still counted `lwc/X` as a component with no files | Commit the fixed `scripts/ci/`, push, and re-run the failed **Package release** run (or save a new release request). Nothing was created, and X stays in the repo |
 | `'C:\Program' is not recognized` | `sf` run from Git Bash | Use PowerShell |
+| App: `The release request was saved … but not pushed` | The commit or push failed after the request was written | Fix the cause given after the colon, then submit again |
+| App: `A password needs a one-time setup` | `releaseKeySecret` is not set | Section 2.6, or leave the password blank |
+| App: `The Package release workflow on GitHub's main doesn't support passwords yet` | `scripts/ci/` and `package-release.yml` with password support aren't on `main` | Commit and push them, or leave the password blank |
+| `The release request has a password, but the PACKAGE_KEY_SECRET repository secret is not set` / `could not be decrypted` | The GitHub secret is missing, or differs from `releaseKeySecret` | Set `PACKAGE_KEY_SECRET` to the same value (section 2.6), then submit again. Nothing was built |
 
 ---
 
@@ -402,7 +428,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | `.github/workflows/` | `sync-source.yml`, `package-release.yml` |
 | `scripts/ci/` | Node scripts the workflows run (no npm dependencies) |
 | `2gpPackageMgr/` | The Package Manager app |
-| `sfdx-project.json` | Package link, version number and ancestor (Save Release Request sets them; the workflow writes them again) |
+| `sfdx-project.json` | Package link, version number and ancestor (Submit Release Request sets them; the workflow writes them again) |
 
 ### `manifest/release.json` fields
 
@@ -418,6 +444,7 @@ GitHub → **Actions** → pick the workflow → **Run workflow** → branch `ma
 | `description` | Optional description |
 | `promote` | `true` releases the version (can't be undone); `false` builds a beta |
 | `allowRemovals` | `true` lets a minor or major release drop components of the last release |
+| `installationKey` | The password, encrypted (AES-256-GCM); `null` = no password. Only the workflow can read it, with `PACKAGE_KEY_SECRET` |
 
 ### Scripts (`scripts/ci/`)
 
@@ -445,3 +472,4 @@ node scripts/ci/guard.mjs
 |---|---|---|
 | `SF_SOURCE_AUTH_URL` | Source org (`Test2GP`) | `sf org auth show-sfdx-auth-url -o Test2GP --no-prompt` |
 | `SF_DEVHUB_AUTH_URL` | Dev Hub (`Test2GPHub`) | `sf org auth show-sfdx-auth-url -o Test2GPHub --no-prompt` |
+| `PACKAGE_KEY_SECRET` | (passwords only) | The same value as `releaseKeySecret` in `2gpPackageMgr/config.json` (section 2.6) |

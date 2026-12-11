@@ -309,7 +309,9 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
 1. **Released Versions** lists `releases/<version>/release.json`, the record the release
    workflow writes after each release (04t, build number, install link).
 2. **New Release Request**: pick **Minor**, **Major** or **Patch**. Leave Version blank for the next
-   number (shown beside it). **Save Release Request** writes `manifest/release.json`:
+   number (shown beside it). **Submit Release Request** asks you to confirm the version that will be
+   built, writes `manifest/release.json`, then commits those paths and pushes them to main in the
+   same step (it pulls main first; the CI bot commits there too):
 
    ```json
    {
@@ -322,12 +324,22 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
      "versionName": "Dec release",
      "description": "What changed",
      "promote": true,
-     "allowRemovals": false
+     "allowRemovals": false,
+     "installationKey": null
    }
    ```
 
-   - **Promote to Released** (on by default) releases the version. A released version can't be
-     deleted. Untick it for a test build: a beta, with nothing committed or tagged.
+   - **Release Status**: **Managed - Released** (the default) promotes the version. A released
+     version can't be deleted. **Managed - Beta** is a test build: nothing is committed or tagged.
+   - **Password** (optional, with **Confirm Password**): the 2GP installation key; anyone installing
+     the version must enter it. `release.json` holds it encrypted (AES-256-GCM) with
+     `releaseKeySecret` from `config.json` (or `PKGMGR_RELEASE_KEY_SECRET`), and the workflow
+     decrypts it with the repository secret `PACKAGE_KEY_SECRET`, which must hold the same value.
+     Until `releaseKeySecret` is set the fields are greyed out. A password is refused while the
+     workflow on main is too old to use it.
+   - Below the password: the repository, the branch, the **Commit Message** (blank = the one shown
+     in grey) and the files under `manifest/`, `force-app/` and `sfdx-project.json` that the submit
+     will commit. **Refresh** in the section header reads the git status again.
    - **Minor / Major**: if package.xml no longer has components that are in the latest released
      version, the request is refused until you add them back or tick **Allow removing components**.
    - **Patch**: pick the released version to patch and tick the components to refresh from the org.
@@ -344,19 +356,19 @@ The **Release** tab hands the package over to the GitHub Actions workflows in
      | Patch | `X.Y.(Z+1).NEXT` on the base version's line | build number of the newest release on that line |
 
      Plus `versionName` (yours, or `ver X.Y.Z`) and `versionDescription`. A package directory
-     `path` that doesn't exist is put back to `force-app`. **Commit & Push** refuses a
-     `sfdx-project.json` with a missing path or `<set …>` placeholders.
-3. **Push to GitHub** shows what changed under `manifest/`, `force-app/` and `sfdx-project.json`.
-   **Commit & Push** commits only those paths, pulls main (the CI bot commits there too), and pushes.
-   If `release.json` is part of the push, it asks you to confirm the version that will be released.
-4. **Latest Build on GitHub** follows the **Package release** run that the push started (otherwise
+     `path` that doesn't exist is put back to `force-app`. Nothing is pushed while
+     `sfdx-project.json` has a missing path or `<set …>` placeholders.
+   - If the commit or push fails, the request stays saved in `manifest/release.json`; fix the cause
+     and submit again. There is no separate push: `package.xml` changes go to GitHub with the next
+     request (or push them with git yourself).
+3. **Latest Build on GitHub** follows the **Package release** run that the push started (otherwise
    the newest one). While the run is going it shows the current step, and keeps checking every 15
    seconds on any tab. When the run ends, a message appears:
    - **success:** the version, `04t…`, code coverage, install link and GitHub release;
    - **failure:** the step that failed and the error (the run's error annotations).
 
    **Pull From GitHub** appears when main on GitHub has commits this repo doesn't, such as the record
-   a release commits. **Save Release Request** refuses until you pull, so version numbers are worked
+   a release commits. **Submit Release Request** refuses until you pull, so version numbers are worked
    out from every release. The status comes from the GitHub REST API: no token is needed for a public
    repository (limit: 60 requests an hour; the app asks at most twice a minute). Set `githubToken`
    in `config.json`, or `GITHUB_TOKEN`, for a private repository.

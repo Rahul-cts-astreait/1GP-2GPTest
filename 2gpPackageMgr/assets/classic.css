@@ -170,6 +170,7 @@ a:hover { color: #005fb2; text-decoration: underline; }
 .btn:active { background: #e0e0e0; }
 .btn[disabled] { opacity: .5; cursor: default; color: #888; }
 .btn[disabled]:hover { background: linear-gradient(180deg, #ffffff 0%, #e8e9e9 100%); color: #888; }
+.btn[hidden] { display: none; } /* display:inline-block above would otherwise show hidden buttons */
 
 .btnPrimary {
   color: #fff;
@@ -200,6 +201,12 @@ a:hover { color: #005fb2; text-decoration: underline; }
 .detail td.val { padding-left: 10px; color: #333; word-break: break-word; }
 .detail tr + tr td { border-top: 1px solid #f0f0f0; }
 .detail .mono { font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+/* Form-style detail (Release tab): fixed columns, so the second label/value
+   pair sits right after the first value instead of across the page. */
+.detail-form { table-layout: fixed; }
+.detail-form col.c-lbl { width: 160px; }
+.detail-form col.c-val { width: 280px; }
+.detail-form td.val input[type="text"], .detail-form td.val input[type="password"], .detail-form td.val select { max-width: 100%; }
 
 /* ------------------------------------------------------------------ *
  * List tables
@@ -314,6 +321,7 @@ a:hover { color: #005fb2; text-decoration: underline; }
 .msg-success { color: #0a5c2e; background: #e9f8ee; border-color: #a5dcb8; }
 .msg .close { margin-left: auto; cursor: pointer; color: inherit; opacity: .6; font-weight: bold; }
 .msg .close:hover { opacity: 1; }
+.msg[hidden] { display: none; } /* display:flex above would otherwise show empty boxes */
 
 .spinner { display: inline-block; color: #666; font-size: 11px; font-style: italic; }
 

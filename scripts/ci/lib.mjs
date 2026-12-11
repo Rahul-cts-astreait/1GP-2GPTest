@@ -7,6 +7,7 @@
  * nothing under dot-folders, so .ci/ would not work for retrieves.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -350,6 +351,10 @@ export function notice(msg, title = '') {
   const t = title ? ` title=${title.replace(/[%\r\n:,]/g, ' ')}` : '';
   console.log(inActions() ? `::notice${t}::${annotate(msg)}` : `NOTICE: ${title ? `${title}: ` : ''}${msg}`);
 }
+/** Hide a secret value in the run's logs from here on. */
+export function mask(value) {
+  if (inActions() && value) console.log(`::add-mask::${value}`);
+}
 export function warn(msg) {
   console.log(inActions() ? `::warning::${annotate(msg)}` : `WARNING: ${msg}`);
 }
@@ -363,6 +368,37 @@ export function main(fn) {
   Promise.resolve()
     .then(fn)
     .catch((e) => fail(e && e.message ? e.message : String(e)));
+}
+
+/* ------------------------------------------------------------------ *
+ * Package password (2GP installation key)
+ *
+ * The Package Manager writes it into release.json encrypted (AES-256-GCM,
+ * key = scrypt(secret, salt)) with its releaseKeySecret; this side holds the
+ * same value as the PACKAGE_KEY_SECRET repository secret. Mirrors
+ * encryptInstallationKey in 2gpPackageMgr/server.js.
+ * ------------------------------------------------------------------ */
+
+export const KEY_SECRET_ENV = 'PACKAGE_KEY_SECRET';
+
+/** The password in an encrypted installationKey object. Never log the result. */
+export function decryptInstallationKey(blob, secret = process.env[KEY_SECRET_ENV]) {
+  if (!blob || typeof blob !== 'object' || blob.alg !== 'aes-256-gcm' || blob.kdf !== 'scrypt') {
+    throw new Error('"installationKey" in the release request is not in the format the Package Manager writes.');
+  }
+  if (!secret) {
+    throw new Error(`The release request has a password, but the ${KEY_SECRET_ENV} repository secret is not set. ` +
+      `Add it (Settings > Secrets and variables > Actions) with the same value as "releaseKeySecret" in the Package Manager's config.json.`);
+  }
+  try {
+    const b = (k) => Buffer.from(String(blob[k] || ''), 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', crypto.scryptSync(secret, b('salt'), 32), b('iv'));
+    decipher.setAuthTag(b('tag'));
+    return Buffer.concat([decipher.update(b('data')), decipher.final()]).toString('utf8');
+  } catch {
+    throw new Error(`The package password could not be decrypted: the ${KEY_SECRET_ENV} repository secret doesn't match ` +
+      `"releaseKeySecret" in the Package Manager's config.json.`);
+  }
 }
 
 /** A markdown list, capped so a big change doesn't flood the summary. */

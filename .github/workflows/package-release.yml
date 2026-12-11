@@ -15,8 +15,14 @@
 # "promote": false for a test build (a beta you can delete); nothing is
 # committed or tagged for a beta.
 #
+# A request may carry a package password (2GP installation key), encrypted by
+# the Package Manager; installers of that version must enter it. Runs started
+# by hand never set one.
+#
 # Secrets: SF_DEVHUB_AUTH_URL, SF_SOURCE_AUTH_URL
 #          (sf org auth show-sfdx-auth-url -o <alias> --no-prompt)
+#          PACKAGE_KEY_SECRET: only for requests with a password; the same
+#          value as "releaseKeySecret" in 2gpPackageMgr/config.json
 # Settings > Actions > General > Workflow permissions: "Read and write".
 
 name: Package release
@@ -124,6 +130,7 @@ jobs:
           INPUT_DESCRIPTION: ${{ inputs.description }}
           INPUT_PROMOTE: ${{ inputs.promote }}
           INPUT_ALLOW_REMOVALS: ${{ inputs.allowRemovals }}
+          PACKAGE_KEY_SECRET: ${{ secrets.PACKAGE_KEY_SECRET }}
         run: node "$CI_DIR/release-plan.mjs"
 
       - name: Configure git
@@ -166,6 +173,8 @@ jobs:
       - name: Create ${{ steps.plan.outputs.promote == 'true' && 'and promote ' || '' }}the package version
         id: build
         if: steps.plan.outputs.skip == 'false'
+        env:
+          PACKAGE_KEY_SECRET: ${{ secrets.PACKAGE_KEY_SECRET }}
         run: node "$CI_DIR/create-version.mjs"
 
       - name: Record the release
